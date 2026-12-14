@@ -633,9 +633,10 @@ class Session:
         candidate = self.utt
         if candidate is not None:
             await self._wait_for_voice_identity(candidate)
-            if self.utt is not candidate:
-                return
-            if (candidate.who or {}).get("label") == "other":
+            if self.utt is not candidate:         # the turn moved on while the voice was being looked at: words that
+                if (candidate.who or {}).get("label") == "other" or self._already_answering(text):   # are theirs
+                    return                                                # and new are still heard, below
+            elif (candidate.who or {}).get("label") == "other":
                 self._hold_other_speaker()
                 self.other_speaker_last_segment = (time.monotonic(), seg)
                 self.rec.write("voice", what="ignored other speaker transcript", text=text[:120])
@@ -1381,6 +1382,17 @@ class Session:
         self._spawn(rebuild())
 
     async def _replace_recognizer(self) -> None:
+        # The new one is connected before the old one is let go: a reconnect that failed left the call on a closed
+        # recognizer with nobody reading it, deaf until the next try.
+        replacement = self.recognizer_factory()
+        try:
+            await asyncio.wait_for(replacement.connect(), self.ASR_CONNECT_TIMEOUT_S)
+        except Exception:
+            try:
+                await asyncio.wait_for(replacement.close(), self.ASR_CLOSE_TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001 - preserve the setup error while recording failed cleanup
+                self.rec.write("asr", what=f"failed replacement cleanup: {type(exc).__name__}: {str(exc)[:120]}")
+            raise
         old = self.asr
         reader = self._asr_segments_task
         if reader is not None and not reader.done():
@@ -1394,16 +1406,6 @@ class Session:
             self.rec.write("asr", what=f"old stream close timed out after {self.ASR_CLOSE_TIMEOUT_S:.0f} s")
         except Exception as exc:  # noqa: BLE001 - still try a clean instance from the configured provider
             self.rec.write("asr", what=f"old stream close failed: {type(exc).__name__}: {str(exc)[:120]}")
-
-        replacement = self.recognizer_factory()
-        try:
-            await asyncio.wait_for(replacement.connect(), self.ASR_CONNECT_TIMEOUT_S)
-        except Exception:
-            try:
-                await asyncio.wait_for(replacement.close(), self.ASR_CLOSE_TIMEOUT_S)
-            except Exception as exc:  # noqa: BLE001 - preserve the setup error while recording failed cleanup
-                self.rec.write("asr", what=f"failed replacement cleanup: {type(exc).__name__}: {str(exc)[:120]}")
-            raise
         self.asr = replacement
         self._asr_segments_task = self._spawn(self._segments_loop(replacement))
 
@@ -1879,8 +1881,10 @@ class Session:
         status_words = self.utt.heard if self.utt is not None and event.answers_user and kind != "hushed" else ""
         status_tasks = T.status_targets(status_words, self.tasks)
         status_line = T.status_answer(status_words, status_tasks, self.speak_language)
-        status_news = {task.id: (task.status, task.result) for task in status_tasks
-                       if task.news and task.status != T.RUNNING}
+        # The recorded state is put in front of the writer, who answers what was actually said: a sentence that only
+        # looked like a status question ("我今天状态不太好") was answered with a canned status, and a finished result
+        # was marked told after "已经完成。". Whether a result was told is read from the line itself (_told_check).
+        status_news: dict = {}
         self.called_response = ({"gen": gen, "started_at": None,
                                  "preplay_until": time.monotonic() + self.CALLED_PREPLAY_S}
                                 if kind == "called" else None)
@@ -1895,6 +1899,8 @@ class Session:
         told_ids = {t.id for t in self.tasks if not t.open and not t.news}
         response_state["reportable"] = result_ids | set(status_news)
         line = self.data_line(kind, quiet_s, who=who, news=True, task_ids=task_ids)
+        if status_line:
+            line += f"\nwhere the work stands, as recorded (for if they are asking about it): {status_line}"
         if self.utt is not None and event.answers_user:
             if self.utt.level is not None:
                 self.caller_levels = (self.caller_levels + [self.utt.level])[-20:]
@@ -1926,8 +1932,6 @@ class Session:
                         source = _one_line(ASR_MISSED.get((self.speak_language or "en")[:2], ASR_MISSED["en"]))
                     else:
                         source = self.llm.lines(messages, max_tokens=ev.max_tokens)
-                    if status_line is not None:
-                        source = _one_line(status_line)
                     async for text in source:
                         if gen != self.gen:
                             break

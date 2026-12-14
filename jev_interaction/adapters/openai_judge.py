@@ -31,6 +31,7 @@ import re
 
 import httpx
 
+from ..judge.client import JudgeError
 from .openai_compat import no_reasoning
 
 SYSTEM = """You are a turn-taking judge on a live phone call. You answer questions about ONE moment of the call.
@@ -53,7 +54,8 @@ About "has the user finished speaking": read their LAST sentence literally.
 
 def _clip(text, n=6000):
     text = str(text if text is not None else "")
-    return text if len(text) <= n else text[:n] + "…"
+    # the newest part of the state is at its end (the user's last words): that is what is kept
+    return text if len(text) <= n else text[:n // 6] + "…" + text[-(n - n // 6):]
 
 
 class OpenAICompatJudge:
@@ -68,6 +70,7 @@ class OpenAICompatJudge:
         self.extra = {**no_reasoning(self.base_url), **json.loads(os.getenv("JUDGE_EXTRA_BODY", "") or "{}")}
         # trust_env=False: a system proxy on this machine made a direct provider call fail silently before
         self._http = httpx.AsyncClient(timeout=timeout, trust_env=False)
+        self.failed = ""
 
     # ------------------------------------------------------------------ the engine's one call
     async def ask(self, questions: dict, state) -> dict:
@@ -81,7 +84,12 @@ class OpenAICompatJudge:
                   f"Reply with one JSON object: for each question name, every choice key mapped to a probability, "
                   f"summing to 1 per question.")
         text = await self._complete(prompt)
-        return _parse(text, asked) or _uniform(asked)
+        answers = _parse(text, asked)
+        if not answers:
+            # no answer is no answer: the engine has its own way through a judge that failed, and an even split
+            # read as a real one took turns mid-sentence and marked results as told
+            raise JudgeError(self.failed or "the judge model gave nothing usable")
+        return answers
 
     async def _complete(self, prompt: str) -> str:
         body = {
@@ -91,6 +99,7 @@ class OpenAICompatJudge:
             "max_tokens": 400,
             **self.extra,
         }
+        self.failed = ""
         for attempt in (0, 1):
             try:
                 r = await self._http.post(
@@ -102,10 +111,12 @@ class OpenAICompatJudge:
                     self.extra = {}
                     continue
                 if r.status_code != 200:
+                    self.failed = f"judge model {r.status_code}: {r.text[:200]}"
                     return ""
                 choices = (r.json().get("choices") or [])
                 return ((choices[0].get("message") or {}).get("content") or "") if choices else ""
-            except (httpx.HTTPError, ValueError, KeyError):
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                self.failed = f"judge model: {type(exc).__name__}: {str(exc)[:200]}"
                 if attempt:
                     return ""
                 await asyncio.sleep(0.05)
@@ -113,16 +124,6 @@ class OpenAICompatJudge:
 
     async def aclose(self):
         await self._http.aclose()
-
-
-def _uniform(asked: dict) -> dict:
-    """No opinion, in the shape the engine reads: every choice equally likely, so its thresholds decide."""
-    out = {}
-    for name, q in asked.items():
-        keys = q["choices"] or []
-        p = 1.0 / len(keys) if keys else 0.0
-        out[name] = {"choice": keys[0] if keys else "", "probabilities": {k: p for k in keys}}
-    return out
 
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
@@ -158,6 +159,10 @@ def _parse(text: str, asked: dict) -> dict | None:
                 probs = {k: (0.9 if k == given else 0.1 / rest) for k in keys}
             if not probs:
                 continue
+            missing = [k for k in keys if k not in probs]
+            if missing:                                          # a choice left out is the rest, never nothing
+                share = max(0.0, 1.0 - sum(probs.values())) / len(missing)
+                probs.update({k: share for k in missing})
             total = sum(probs.values())
             if total <= 0:
                 continue

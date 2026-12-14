@@ -384,12 +384,11 @@ async def test_a_natural_progress_question_summarizes_the_task_goal_and_live_ste
     await s.on_segment(Segment(question))
     await s.respond("spoke")
 
-    assert lines(events) == [
-        "还没完成，目标是导出本次通话日志并检查记录生成脚本。"
-        "已完成查看相关资料。现在在修改相关内容。"
-    ]
-    assert "通话原文" not in lines(events)[0] and "日志生成脚本" not in lines(events)[0]
-    assert len(s.llm.seen) == calls
+    # the writer answers, with the recorded state in front of it (a canned status once replaced its line, and took
+    # sentences that only looked like the question)
+    assert len(s.llm.seen) == calls + 1
+    assert ("还没完成，目标是导出本次通话日志并检查记录生成脚本。已完成查看相关资料。现在在修改相关内容。"
+            in str(s.llm.seen[-1]))
     assert s.tasks[0].status == "running" and not s.tasks[0].result
 
 
@@ -407,28 +406,37 @@ async def test_a_running_task_is_never_reported_complete_when_the_user_asks_if_i
     await s.on_segment(Segment("这个 back case 翻好了吗？"))
     await s.respond("spoke")
 
-    assert lines(events) == ["还没完成。已完成查看相关资料。现在在核对当前结果。"]
-    assert len(s.llm.seen) == calls
+    assert len(s.llm.seen) == calls + 1
+    assert "还没完成。已完成查看相关资料。现在在核对当前结果。" in str(s.llm.seen[-1])
     assert s.tasks[0].status == "running" and not s.tasks[0].result
     assert T.status_answer("帮我完成新的搜索任务", s.tasks, "zh") is None
 
 
-async def test_a_completed_result_answered_by_a_status_question_is_not_reported_again_later():
+async def test_words_that_only_look_like_a_status_question_are_answered_by_the_writer():
+    s, events, _, ex = make(language="zh")
+    await s.start_task("agent", "check whether the deployment is healthy")
+    await settle()
+    s.llm.out = ("怎么了，没睡好吗？",)
+
+    await s.on_segment(Segment("我今天状态不太好"))
+    await s.respond("spoke")
+
+    assert lines(events) == ["怎么了，没睡好吗？"]
+
+
+async def test_a_finished_result_is_in_front_of_the_writer_when_asked_and_stays_news_until_it_is_told():
     s, events, _, ex = make(language="zh")
     await s.start_task("agent", "check whether the deployment is healthy")
     await settle()
     ex.finish(1, "The deployment is healthy.")
     await settle()
-    assert s.tasks[0].news
+    s.llm.out = ("嗯。",)
 
     await s.on_segment(Segment("这个任务完成了吗？"))
     await s.respond("spoke")
 
-    assert lines(events) == ["已经完成。结果是：The deployment is healthy."]
-    assert s.tasks[0].news
-    await play_reply(s)
-    assert not s.tasks[0].news
-    assert len(s.llm.seen) == 0
+    assert "已经完成。结果是：The deployment is healthy." in str(s.llm.seen[-1])
+    assert s.tasks[0].news                        # "嗯。" told nothing: a status answer no longer marks it by itself
 
 
 async def test_a_task_progress_answer_does_not_read_shell_commands_or_filenames():

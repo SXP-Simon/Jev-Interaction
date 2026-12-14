@@ -564,7 +564,7 @@ class LocalCall:
                     pass
 
     # ---- the microphone in
-    KEEPALIVE_S = 0.2     # one silent 200 ms frame keeps ASR and the playback reference timeline aligned
+    KEEPALIVE_S = 0.5     # silence is put in only after a real gap: at 0.2 s a busy loop put it inside the user's words
     TARGET_RMS = 3000.0   # a quiet microphone is the commonest reason nothing is heard: bring speech up to this level
     MAX_GAIN = 8.0        # at most +18 dB, so room noise is not blown up into speech
 

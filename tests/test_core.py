@@ -1565,3 +1565,19 @@ def test_a_line_that_took_the_floor_back_is_not_taken_back_again():
     s.moved_gen = s.gen
     held = str(FLOOR.questions(s, {}))
     assert "overrule" in offered and "overrule" not in held and "jump_in" not in held
+
+
+
+async def test_an_openai_compatible_judge_that_fails_raises_and_a_choice_left_out_is_the_rest():
+    import pytest
+
+    from jev_interaction.adapters import openai_judge as J
+    from jev_interaction.judge.client import JudgeError
+    asked = {"done": {"choices": ["finished", "continuing"]}}
+    assert J._parse('{"done": {"finished": 0.3}}', asked)["done"]["probabilities"] == {"finished": 0.3, "continuing": 0.7}
+    assert J._parse("sorry", asked) is None
+    judge = J.OpenAICompatJudge(base_url="http://127.0.0.1:9", model="m", timeout=0.2)
+    with pytest.raises(JudgeError):               # nothing usable is no answer, never an even split read as one
+        await judge.ask({"done": {"instructions": "", "criteria": {"finished": "", "continuing": ""}}}, "state")
+    await judge.aclose()
+    assert J._clip("a" * 7000 + "LAST").endswith("LAST")
