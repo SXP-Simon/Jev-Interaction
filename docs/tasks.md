@@ -28,7 +28,7 @@ Anything with `describe` (one sentence telling the responder what this kind of t
 | `async steer(task, text)` (optional) | more words from the user while it runs |
 
 A memory lookup, a longer-thinking model and a search use `run` alone. A coding agent in another window (Claude Code,
-Codex, DeepSeek Harness) uses all of it: it reports progress, asks for permission, and can be steered or stopped.
+DeepSeek Harness) uses all of it: it reports progress, asks for permission, and can be steered or stopped.
 
 ## What the responder does
 
@@ -77,6 +77,30 @@ to Jev and no audio goes to the recognizer. It wakes on
 - the client: `{"type": "wake"}` (and `{"type": "sleep"}` to put it to sleep by hand).
 
 The client is told with `sleep` and `wake` events ([protocol.md](protocol.md)).
+
+## Beside the user all day
+
+With a harness connected (`Config.sleep_when_idle`) the voice is not a call that ends: it is there all day, and
+"asleep" is how it stays present and quiet. The same mechanism, read the other way round:
+
+- It steps back 20 s after the talk stops (`JEV_SLEEP_AFTER_S`). Leaving a conversation (two turns of the user's or
+  more) it first says a few words, once, and waits `Config.settle_grace_s` for them to go on. With work going on,
+  after a request for quiet, or while they are typing, it goes quiet with no words.
+- They say they are off to something, or goodbyes are said: it steps back at once.
+- It never asks whether they are still there.
+- Any voice brings it back at once, with the words that did. Those words may be for someone else: the turn question
+  is asked with the "not said to me" choice, and when that is the answer it goes quiet again with nothing said. A
+  sound with no words does the same; two seconds of voice with no words is asked to be repeated.
+- They typed to the harness within `Config.typing_hold_s`: nothing is said into the quiet of its own accord.
+
+### A word of its own about their session
+
+The voice sees the session the user works in: what they typed, what the harness wrote back, a step that failed
+(`Session.observe`, fed by the hub). When a turn of that session ends, Jev is asked one fact (`decisions/remark.py`):
+is there something in it a person beside them would say out loud, or is it routine? Worth saying, the responder reads
+the same account and writes one short line, or nothing. Then at least `Config.remark_gap_s` passes before the next,
+doubled for each one the user lets pass; after two in a row left unanswered it says none until they speak. Work the
+voice has a task for is told through that task, not this way.
 
 ## Not there yet
 

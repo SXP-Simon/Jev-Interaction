@@ -20,6 +20,11 @@ how to write for the voice you pick: voices that perform audio tags (ElevenLabs 
 | keys | Jev, the language model (xAI), TTS (ElevenLabs; `TTS_API_KEY`) | one Bailian (DashScope) key |
 | ready-made file | the bottom of `.env.example` | [`deploy/mainland-china.env`](../deploy/mainland-china.env): copy to `.env`, fill in two values |
 
+**Pick the column you are in, whole.** From mainland China, use services that answer there for all four nodes; from
+elsewhere, the global ones. We do not recommend reaching an overseas service through a proxy or VPN: every decision
+is a round trip of tens of milliseconds, and a detour makes the call slow and unsteady. (`JEV_PROXY` exists for a
+judge that cannot be reached directly; it is a way to try things, not a setup.)
+
 **Presets.** `JEV_PRESET=recommended` (default) is the timing our product runs on today; `tested` adds the knobs
 measured in [benchmarks.md](benchmarks.md); `default` is the library defaults. In code: `jev_interaction.preset("recommended", language="en")`
 (`production`, its earlier name, still works). What each knob does: [cookbook/parameters.md](../cookbook/parameters.md).
