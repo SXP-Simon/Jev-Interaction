@@ -10,6 +10,12 @@
   // ---------- words ----------
   const I18N = {
     en: {
+      camera: 'Camera', camera_live: 'Local preview', camera_starting: 'Opening camera…',
+      camera_off: 'Turn off', camera_cancel: 'Cancel', camera_buffer: 'Frames', camera_motion: 'Change',
+      camera_hint: 'Up to 30 seconds in memory on this device. Turning off clears the buffer.',
+      camera_error: 'Camera unavailable', camera_denied: 'Allow camera access in your browser and try again.',
+      camera_failed: 'Check your camera and try again. Voice still works.',
+      camera_unsupported: 'Use a recent browser on localhost or HTTPS with worker canvas support.',
       tagline: 'End-to-end interactive instinct, from a cascade you can read.',
       sub: 'Full-duplex voice where every interaction moment is a decision you can see.',
       picker_label: 'Who do you want to call?', lang_label: 'Language', close: 'Close',
@@ -42,6 +48,12 @@
       voice_deleted: 'Call ended. Your voice sample has been deleted.', voice_ready: 'knows your voice', voice_skipped: 'voiceprint not ready: learns your voice as you talk',
     },
     zh: {
+      camera: '摄像头', camera_live: '本地预览', camera_starting: '正在打开摄像头…',
+      camera_off: '关闭', camera_cancel: '取消', camera_buffer: '缓存帧数', camera_motion: '帧差',
+      camera_hint: '画面只在本机内存保留最多 30 秒，关闭即清空。',
+      camera_error: '摄像头不可用', camera_denied: '请在浏览器中允许摄像头权限后重试。',
+      camera_failed: '请检查摄像头后重试。语音仍可使用。',
+      camera_unsupported: '请使用支持后台画布的新版浏览器，通过 localhost 或 HTTPS 打开。',
       tagline: '端到端的交互直觉，来自一条读得懂的级联。',
       sub: '全双工语音：每一个交互瞬间，都是一次看得见的决策。',
       picker_label: '想和谁通话？', lang_label: '语言', close: '关闭',
@@ -92,6 +104,35 @@
       tagline: 'All four paces, every decision open', tagline_zh: '四种节奏，所有决策都放开' },
   ];
   let profiles = FALLBACK_PROFILES, selected = null, health = null, funOpen = false;
+
+  // ---------- local camera (opt-in, also usable before a call) ----------
+  let cameraState = 'off';
+  const camera = new window.JevCamera($('cameraPreview'), (state, stats) => {
+    if (cameraState !== state) {
+      cameraState = state;
+      paintCamera();
+    }
+    $('cameraFrames').textContent = stats ? String(stats.count) : '';
+    $('cameraMotion').textContent = stats?.motionScore == null ? '—' : (100 * stats.motionScore).toFixed(1) + '%';
+  });
+  function paintCamera() {
+    const live = cameraState === 'live', starting = cameraState === 'starting';
+    $('cameraToggle').setAttribute('aria-pressed', String(live || starting));
+    $('cameraToggle').title = t(live ? 'camera_off' : starting ? 'camera_cancel' : 'camera');
+    $('cameraPanel').hidden = cameraState === 'off';
+    $('cameraPreview').hidden = $('cameraStats').hidden = !live;
+    $('cameraStatus').textContent = t(live ? 'camera_live' : starting ? 'camera_starting' : 'camera_error');
+    $('cameraStop').textContent = t(live ? 'camera_off' : starting ? 'camera_cancel' : 'close');
+    $('cameraHint').textContent = t(live || starting || cameraState === 'off' ? 'camera_hint' : 'camera_' + cameraState);
+  }
+  $('cameraToggle').onclick = () => camera.active ? camera.stop() : camera.start();
+  $('cameraStop').onclick = () => {
+    camera.stop();
+    $('cameraPanel').hidden = true;
+    cameraState = 'off';
+    $('cameraToggle').focus();
+  };
+  window.addEventListener('pagehide', () => camera.stop());
 
   // ---------- call state ----------
   const island = new window.JevIsland($('island'));
@@ -528,6 +569,7 @@
 
   function endCall() {
     if (phase !== 'call') return;
+    camera.stop();
     stopAll(); if (listening) listening.pause();
     const sock = ws; ws = null; if (sock) { try { sock.close(); } catch (e) { /* already closed */ } }
     if (proc) { proc.onaudioprocess = null; proc.disconnect(); proc = null; }
@@ -624,7 +666,7 @@
     document.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === l)));
     $('callLabel').textContent = t(phase === 'call' ? 'hang_up' : 'call'); $('call').title = $('callLabel').textContent;
     $('statusText').textContent = t('st_' + (shownState || 'idle'));
-    renderCards(); paintSetup(); window.JevSettings.relabel();
+    renderCards(); paintSetup(); paintCamera(); window.JevSettings.relabel();
   }
 
   // ---------- wiring ----------

@@ -19,6 +19,10 @@
     <span class="brand-name">Jev-Interaction</span>
   </a>
   <nav class="top-actions">
+    <button type="button" class="ghost" id="cameraToggle" aria-pressed="false" aria-controls="cameraPanel" data-i18n-aria="camera">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4z"/></svg>
+      <span class="ghost-label" data-i18n="camera">Camera</span>
+    </button>
     <button type="button" class="ghost setup-chip" id="settingsToggle" data-state="unknown" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings">
       <span class="setup-dot" aria-hidden="true"></span>
       <span id="setupChipText" data-i18n="setup_chip">Set up</span>
@@ -36,6 +40,19 @@
     </div>
   </nav>
 </header>
+
+<aside id="cameraPanel" hidden aria-labelledby="cameraStatus">
+  <div class="camera-head">
+    <strong id="cameraStatus" role="status"></strong>
+    <button type="button" class="ghost small" id="cameraStop"></button>
+  </div>
+  <video id="cameraPreview" muted playsinline hidden></video>
+  <div class="camera-stats" id="cameraStats" hidden>
+    <span data-i18n="camera_buffer">Frames</span><b id="cameraFrames"></b>
+    <span data-i18n="camera_motion">Change</span><b id="cameraMotion"></b>
+  </div>
+  <p id="cameraHint"></p>
+</aside>
 
 <main class="main">
   <section class="hero chrome" aria-labelledby="tagline">
@@ -134,6 +151,7 @@
 <script src="island.js"></script>
 <script src="settings.js"></script>
 <script src="personas.js"></script>
+<script src="camera.js"></script>
 <script src="client.js"></script>
 </body>
 </html>
