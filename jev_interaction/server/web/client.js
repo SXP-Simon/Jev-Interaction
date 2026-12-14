@@ -133,13 +133,16 @@
     const used = new Set([current && current.el, listening, ...queue.map((l) => l.el)]);
     let el = voices.find((v) => !used.has(v));
     if (!el) { el = new Audio(); wire(el); }                   // more lines waiting than voices: a new one (a phone may refuse it)
-    el.onended = null; el.preload = 'auto'; el.src = m.audio;  // fetched while the line before it plays: one reply sounds like one
+    el.onended = el.onerror = null; el.preload = 'auto'; el.src = m.audio;
     return el;
   }
+  let incompleteGen = null;
   function playNext() {
-    if (current || !queue.length) { if (!current) { send({ type: 'playback', state: 'idle' }); fadeCaption('capAgent', 4000); } return; }
+    if (current || !queue.length) { if (!current) { send({ type: 'playback', state: 'idle', gen: lineGen, complete: incompleteGen !== lineGen }); fadeCaption('capAgent', 4000); } return; }
     current = queue.shift();
     current.el.onended = () => { agentCaption(capSaid); playedOf(current.gen).push(current.text); current = null; playNext(); };
+    const line = current;
+    line.el.onerror = () => skipLine(line, line.el.error);
     startCurrent();
   }
   function startCurrent() {
@@ -156,7 +159,7 @@
         line.before = capSaid; capSaid = joinLines(capSaid, line.text);
         line.shown = 0; agentCaption(line.before, line.text);
       }
-      line.started = true; thinkingUntil = 0; send({ type: 'playback', state: 'playing' });
+      line.started = true; thinkingUntil = 0; send({ type: 'playback', state: 'playing', gen: line.gen });
     })
       .catch((e) => {
         if (current !== line) return;
@@ -172,6 +175,8 @@
   }
   function skipLine(line, e) {                                 // a line that cannot play must not jam the queue: its words
     if (current !== line) return;                              // are shown, the page says why it was not heard
+    if (!line.started && !line.whole) return;                  // play() handles the initial rejection and retry
+    incompleteGen = line.gen;
     report({ audio: (e && e.name) || 'error' });
     if (line.gen !== capGen) { capGen = line.gen; capSaid = ''; }
     capSaid = joinLines(capSaid, line.text); agentCaption(capSaid);
@@ -223,13 +228,20 @@
         break;
       }
       case 'persona': incoming = m; note({ tone: 'pace', kind: 'pace', label: `→ ${m.name}` }); break;
-      case 'finish_line': queue.forEach((l) => l.el.pause()); queue = []; break;
+      case 'finish_line': if (queue.length) incompleteGen = lineGen; queue.forEach((l) => l.el.pause()); queue = []; break;
       case 'decision': onDecision(m); break;
       case 'pace':
         pace = m.pace;
         note({ tone: 'pace', kind: 'pace', label: `${t('d_pace')} → ${t('p_' + m.pace)}`, probs: m.probs, chosen: m.pace, value: m.probs && m.probs[m.pace] });
         break;
       case 'hangup': endCall(); break;
+      // background tasks and sleep (docs/tasks.md): a row in the log; what the agent says about a task comes as a line
+      case 'task':
+        note({ tone: { running: 'info', waiting: 'hold', failed: 'yield', stopped: 'info' }[m.status] || 'go', kind: 'task',
+               label: `#${m.id} ${m.kind} · ${m.status}`, detail: m.question || m.progress || m.about });
+        break;
+      case 'sleep': note({ tone: 'info', kind: 'sleep', label: 'zzz', detail: m.why }); break;
+      case 'wake': note({ tone: 'go', kind: 'sleep', label: 'awake', detail: m.why }); break;
       case 'voiceprint': note({ tone: 'info', kind: 'voice', label: t(m.state === 'enrolled' ? 'voice_ready' : 'voice_skipped') }); break;
       case 'busy': showNotice(m.text, true); break;
       case 'queue': waiting = { ahead: m.ahead, wait_s: m.wait_s }; break;       // every line is taken: the server holds this caller in line

@@ -22,7 +22,9 @@ from typing import Any
 
 KINDS = {"judge": ("Judge", "法官 (Jev)"), "llm": ("Language model", "大模型"),
          "asr": ("Speech recognition", "语音识别"), "tts": ("Speech synthesis", "语音合成")}
-SELECTOR = {"asr": "ASR_PROVIDER", "tts": "TTS_PROVIDER"}     # nodes with a choice of provider, and the setting that picks it
+SELECTOR = {"asr": "ASR_PROVIDER", "tts": "TTS_PROVIDER",     # nodes with a choice of provider, and the setting that picks it
+            "llm": "LLM_PROVIDER", "judge": "JUDGE_PROVIDER"}  # (the language model has a default: any OpenAI-compatible
+                                                               # endpoint; the judge defaults to jev, the decision model)
 # Nodes with a single built-in provider use it; speech is the user's choice, never picked for them.
 DEFAULT: dict[str, str | None] = {"judge": "jev", "llm": "openai-compatible", "asr": None, "tts": None}
 # Optional local models beside the four nodes: on when their package is installed, never a setup step. The setting
@@ -96,9 +98,14 @@ def providers(kind: str) -> list[Provider]:
 def selected(kind: str) -> str | None:
     """The provider name chosen for a node: its selector setting, or the node's only built-in; None when not chosen."""
     if kind in SELECTOR:
-        return (os.getenv(SELECTOR[kind]) or "").strip().lower() or DEFAULT[kind]
+        # JEV_LLM_DEFAULT: a harness that starts the call server offers its own model first (connectors/); the user's
+        # own choice, LLM_PROVIDER in their .env, still wins
+        default = (os.getenv("JEV_LLM_DEFAULT") or "").strip().lower() if kind == "llm" else ""
+        return (os.getenv(SELECTOR[kind]) or "").strip().lower() or default or DEFAULT[kind]
     if kind in OPTIONAL:
         name, default = OPTIONAL_SELECTOR[kind]
+        if kind == "voiceprint" and _installed("sherpa_onnx") and not _installed("speechbrain"):
+            default = "sherpa"                    # the light one, where the heavy one is not installed
         v = (os.getenv(name) or "").strip().lower() or default
         return None if v in ("off", "0", "false", "no") else default if v in ("on", "1", "true", "yes") else v
     return DEFAULT[kind]
@@ -240,6 +247,16 @@ def _eleven_tts(voice: str | None = None, **_):
     return ElevenLabsTTS(voice_id=voice)
 
 
+def _openai_tts(voice: str | None = None, **_):
+    from .openai_speech import OpenAICompatTTS
+    return OpenAICompatTTS(voice=voice)
+
+
+def _openai_asr(language: str = "en", **_):
+    from .openai_speech import OpenAICompatASR
+    return OpenAICompatASR(language=language)
+
+
 def _cosyvoice(voice: str | None = None, **_):
     from .dashscope_tts import CosyVoiceTTS
     return CosyVoiceTTS(voice=voice)
@@ -250,9 +267,46 @@ def _openai_compat(**options):
     return OpenAICompatResponder(**options)
 
 
+def _claude_code(**options):
+    from .claude_cli import ClaudeCodeResponder
+    return ClaudeCodeResponder(**options)
+
+
+def _harness(**_):
+    from ..server import app  # the call server a harness started: its hub lends the model
+    if app.HUB is None:
+        raise ValueError("LLM_PROVIDER=harness needs a call server started by a harness (JEV_HARNESS=1)")
+    return app.HUB.responder()
+
+
+def _sherpa_asr(language="zh", **_):
+    from .sherpa_asr import SherpaRealtime
+    return SherpaRealtime(language=language)
+
+
+def _edge_tts(voice=None, **_):
+    from .edge_tts import EdgeTTS
+    return EdgeTTS(voice=voice)
+
+
+def _doubao_asr(language="zh", **_):
+    from .doubao_asr import DoubaoRealtime
+    return DoubaoRealtime(language=language)
+
+
+def _doubao_tts(voice=None, **_):
+    from .doubao_tts import DoubaoTTS
+    return DoubaoTTS(voice=voice)
+
+
 def _jev(**options):
     from ..judge import JevClient
     return JevClient(**options)
+
+
+def _openai_judge(**options):
+    from .openai_judge import OpenAICompatJudge
+    return OpenAICompatJudge(**options)
 
 
 def _local_llm() -> bool:
@@ -266,7 +320,9 @@ def _eleven_style() -> str:
 
 # The voice's key and voice id go by provider-neutral names. The names they had until 0.2.x still work: read once
 # here into the new ones when those are not set (a deployment's existing secrets keep working), never written back.
-LEGACY_ENV = {"TTS_API_KEY": "ELEVENLABS_API_KEY", "TTS_VOICE_ID": "ELEVENLABS_VOICE_ID"}
+LEGACY_ENV = {"TTS_API_KEY": "ELEVENLABS_API_KEY", "TTS_VOICE_ID": "ELEVENLABS_VOICE_ID",
+              "DOUBAO_API_KEY": "VOLC_SPEECH_API_KEY", "DOUBAO_TTS_VOICE": "VOLC_TTS_SPEAKER",
+              "DOUBAO_ASR_SILENCE_MS": "VOLC_ASR_END_WINDOW_MS"}
 
 
 def legacy_env() -> None:
@@ -288,14 +344,31 @@ register("judge", "jev", _jev, [
     # another service that speaks the same protocol (cookbook/stacks.md): its endpoint, and any header it asks for
     Setting("JEV_URL", "Endpoint", "接口地址", default="https://api.typesafe.ai/v1/systemone"),
     Setting("JEV_HEADERS", "Extra request headers (JSON)", "额外请求头（JSON）", hint='{"header-name": "value"}'),
+    Setting("JEV_PROXY", "Reached through: (direct) | a proxy URL", "走哪里：（直连）| 代理地址", hint="http://127.0.0.1:1087"),
     Setting("JEV_TURN_QUESTION", "End-of-turn wording: engine | last_words", "「说完没」的问法：engine | last_words", default="engine"),
     Setting("JEV_PROVIDER", "Question wording for: jev | bailian", "问法按哪家法官：jev | bailian", default="jev")],
     label="Jev", docs="console.typesafe.ai")
+register("judge", "openai-compatible", _openai_judge, [
+    Setting("JUDGE_BASE_URL", "Endpoint (OpenAI-compatible)", "接口地址（兼容 OpenAI）", required=True),
+    Setting("JUDGE_API_KEY", "API key", "密钥", secret=True),
+    Setting("JUDGE_MODEL", "Model", "模型", required=True),
+    Setting("JUDGE_EXTRA_BODY", "Extra request body (JSON)", "额外请求体（JSON）", hint='{"enable_thinking": false}'),
+    Setting("JEV_TURN_QUESTION", "End-of-turn wording: engine | last_words", "「说完没」的问法：engine | last_words", default="engine"),
+    Setting("JEV_PROVIDER", "Question wording for: jev | bailian", "问法按哪家法官：jev | bailian", default="jev")],
+    label="OpenAI-compatible chat model")
 register("llm", "openai-compatible", _openai_compat, [
     Setting("LLM_BASE_URL", "Endpoint (OpenAI-compatible)", "接口地址（兼容 OpenAI）", required=True),
     Setting("LLM_API_KEY", "API key", "密钥", secret=True, required=lambda: not _local_llm()),
     Setting("LLM_MODEL", "Model", "模型", required=True),
-    Setting("LLM_TEMPERATURE", "Temperature", "温度", default="0.7")], label="OpenAI-compatible")
+    Setting("LLM_TEMPERATURE", "Temperature", "温度", default="0.7"),
+    Setting("LLM_PROXY", "Reached through: (system) | direct | a proxy URL", "走哪里：（系统）| direct | 代理地址",
+            hint="http://127.0.0.1:1087")], label="OpenAI-compatible")
+register("llm", "claude-code", _claude_code, [
+    Setting("JEV_FAST_MODEL", "Fast model for talking (a Claude Code model: haiku, sonnet, ...)", "说话用的快模型（Claude Code 的模型：haiku、sonnet…）",
+            required=True)], label="Claude Code's own model")
+register("llm", "harness", _harness, [
+    Setting("JEV_FAST_MODEL", "Fast model for talking (one of the harness's own, as provider/model)",
+            "说话用的快模型（harness 自己的模型，写成 服务商/模型）", required=True)], label="The harness's own model")
 register("asr", "elevenlabs", _scribe, [
     ELEVEN_KEY, Setting("ELEVENLABS_ASR_MODEL", "Model", "模型", default="scribe_v3_live")], label="ElevenLabs Scribe", **ELEVEN)
 register("asr", "dashscope", _paraformer, [
@@ -303,10 +376,60 @@ register("asr", "dashscope", _paraformer, [
     label="Paraformer (Alibaba Cloud Bailian)", **DASHSCOPE)
 register("tts", "elevenlabs", _eleven_tts, [
     ELEVEN_KEY, Setting("TTS_VOICE_ID", "Voice ID", "音色 ID", required=True, hint="elevenlabs.io/app/voice-library"),
-    Setting("ELEVENLABS_TTS_MODEL", "Model", "模型", default="eleven_v4_turbo")], label="ElevenLabs", speech=_eleven_style, **ELEVEN)
+    Setting("ELEVENLABS_TTS_MODEL", "Model", "模型", default="eleven_v4_turbo"),
+    Setting("TTS_PROXY", "Reached through: (system) | direct | a proxy URL", "走哪里：（系统）| direct | 代理地址",
+            hint="direct")], label="ElevenLabs", speech=_eleven_style, **ELEVEN)
 register("tts", "dashscope", _cosyvoice, [
     DASHSCOPE_KEY, Setting("DASHSCOPE_TTS_VOICE", "Voice", "音色", default="longxiaochun_v2"),
     Setting("DASHSCOPE_TTS_MODEL", "Model", "模型", default="cosyvoice-v2")], label="CosyVoice (Alibaba Cloud Bailian)", **DASHSCOPE)
+# any service that speaks the OpenAI audio API (adapters/openai_speech.py): OpenAI, Groq, SiliconFlow, a local Whisper or
+# Kokoro server... The key is optional: a server on this machine asks for none
+register("asr", "openai-compatible", _openai_asr, [
+    Setting("ASR_BASE_URL", "Endpoint (serves /audio/transcriptions)", "接口地址（提供 /audio/transcriptions）", required=True),
+    Setting("ASR_API_KEY", "API key", "密钥", secret=True),
+    Setting("ASR_MODEL", "Model", "模型", required=True)], label="OpenAI-compatible (any Whisper-style endpoint)")
+register("tts", "openai-compatible", _openai_tts, [
+    Setting("TTS_BASE_URL", "Endpoint (serves /audio/speech)", "接口地址（提供 /audio/speech）", required=True),
+    Setting("TTS_API_KEY", "API key", "密钥", secret=True),
+    Setting("TTS_MODEL", "Model", "模型", required=True),
+    Setting("TTS_VOICE", "Voice", "音色"),
+    Setting("TTS_FORMAT", "Audio format", "音频格式", default="mp3")], label="OpenAI-compatible (any /audio/speech endpoint)")
+# Doubao Voice (Volcengine, mainland China): one speech key for recognition and synthesis, streamed both ways. The
+# resource IDs name what the console has enabled; the defaults are the ones the current console enables.
+# Key-free speech: sherpa-onnx recognizes offline and Edge TTS synthesizes through the same public endpoint the
+# browser's read-aloud uses. Neither needs a key at all.
+register("asr", "sherpa", _sherpa_asr, [
+    Setting("SHERPA_MODEL_DIR", "Model folder (default ~/.jev-interaction/models/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20)",
+            "模型目录")],
+    label="sherpa-onnx (offline, no key, accurate Chinese)", docs="github.com/k2-fsa/sherpa-onnx")
+register("tts", "edge", _edge_tts, [
+    Setting("EDGE_TTS_VOICE", "Voice", "音色", default="zh-CN-XiaoxiaoNeural")],
+    label="Edge TTS (free, no key)", docs="github.com/rany2/edge-tts")
+
+DOUBAO = {"docs": "console.volcengine.com/speech/app",
+          "key_pattern": r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+
+
+def _doubao_key() -> bool:
+    return bool(os.getenv("DOUBAO_API_KEY") or os.getenv("DOUBAO_ASR_API_KEY") or os.getenv("DOUBAO_TTS_API_KEY")
+                or (os.getenv("DOUBAO_APP_ID") and os.getenv("DOUBAO_ACCESS_TOKEN")))
+
+
+DOUBAO_AUTH = [
+    Setting("DOUBAO_API_KEY", "Voice API key (recognition and synthesis)", "语音 API Key（识别与合成共用）", secret=True,
+            required=lambda: not _doubao_key()),
+    Setting("DOUBAO_APP_ID", "App ID (old console, with the access token)", "App ID（旧版控制台，配 Access Token）"),
+    Setting("DOUBAO_ACCESS_TOKEN", "Access token (old console, with the app ID)", "Access Token（旧版控制台，配 App ID）", secret=True)]
+register("asr", "volcengine", _doubao_asr, [
+    *DOUBAO_AUTH,
+    Setting("DOUBAO_ASR_RESOURCE_ID", "Streaming recognition resource ID", "流式识别资源 ID", default="volc.seedasr.sauc.duration"),
+    Setting("DOUBAO_ASR_SILENCE_MS", "Finalize a segment after (ms)", "分句判停静音（毫秒）", default="400")],
+    label="Doubao Voice (Volcengine) streaming ASR", **DOUBAO)
+register("tts", "volcengine", _doubao_tts, [
+    *DOUBAO_AUTH,
+    Setting("DOUBAO_TTS_RESOURCE_ID", "Synthesis resource ID", "合成资源 ID", default="seed-tts-2.0"),
+    Setting("DOUBAO_TTS_VOICE", "Voice ID", "音色 ID", required=True, hint="zh_female_shuangkuaisisi_uranus_bigtts")],
+    label="Doubao Voice (Volcengine) synthesis", **DOUBAO)
 
 
 # ---------------------------------------------------------------- optional local models (no keys; CPU)
@@ -333,3 +456,14 @@ def _ecapa(**_):
 
 register("sound", "smart-turn", _smart_turn, label="SmartTurn v3.2")
 register("voiceprint", "ecapa", _ecapa, label="ECAPA-TDNN (speechbrain)")
+
+
+def _sherpa_speaker(**_):
+    """CAM++ speaker embeddings on sherpa-onnx, no torch: `pip install "jev-interaction[speaker]"`. None without it."""
+    if not _installed("sherpa_onnx"):
+        return None
+    from .sherpa_speaker import SherpaSpeakerEmbedder
+    return SherpaSpeakerEmbedder()
+
+
+register("voiceprint", "sherpa", _sherpa_speaker, label="CAM++ (sherpa-onnx)")

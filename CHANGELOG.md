@@ -1,7 +1,111 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-14 (alpha)
 
+The voice of a coding agent, as plugins for Claude Code and DeepSeek Harness, and a companion that can stay
+beside you all day. **Alpha:** the engine's tests pass and each piece was checked on recorded or synthetic calls, but
+the newest behaviours (the kept voiceprint that keeps learning, the rules taken from our product's engine, the
+microphone fallback) have had little time on real calls. What is still open is listed in `docs/harness.md`.
+
+- **Beside you all day** (`Config.sleep_when_idle`, on for a call a harness started): present and quiet, awake the
+  moment you speak, asleep where a call would be hung up. It may say a word of its own about your session at a pause,
+  when Jev says it is worth one. Meeting you for the first time, both introduce themselves; what to call you is kept
+  (`~/.jev-interaction/owner.json`).
+- **It knows whose voice it is** (`docs/voiceprint.md`). It gets to know its owner's voice on the first call, keeps
+  the print on the machine (`voiceprint.npz`: vectors, no audio) and keeps learning: voices surely the owner's make
+  the print fuller, the voices beside them are kept as not theirs. A colleague's voice does not wake it, is not
+  answered and does not stop its line. Asleep, a voice that is not clearly the owner's gets a second look.
+  `jev-interaction voiceprint` records it by hand (`--mic`, a live level, `--forget`).
+- **Claude Code: the session is idle between requests.** A waiter (`bin/wait.mjs`, a Stop hook with asyncRewake)
+  wakes it with the next thing asked out loud, so the keyboard and slash commands stay yours; the older endless
+  `listen` loop is kept for a Claude Code without asyncRewake (`JEV_CONNECT_LOOP=listen`).
+- **More of the call is Jev's to judge, as in our product.** Both talking at once is asked as facts about the user's
+  words over the line (`Config.floor_facts`); listening sounds are asked as facts (`listen_facts`); a sound with no
+  words is asked what it is; who words are for and whether a result was told are questions too. The rules these
+  replace are off where the facts are on. The user's local time is in front of the writer (`Config.user_clock`).
+- **From our product's Go engine:** the safe word holds the quiet and the rest of that sentence is not a turn; words
+  said over the end of a line are answered; one move does not chain into the next; "finish first" really stops the
+  reply; a rebuilt recognizer keeps the audio that arrived meanwhile and is connected before the old one is let go.
+- **Faster and steadier answers.** The first sentence of a reply goes to the voice while the rest is written;
+  provider connections are kept open; a reply being written is not dropped because the recognizer spoke again; a
+  result that came back while it talked is told at the next quiet. `JEV_PROXY` is a proxy for the judge only, for trying things; we recommend services that answer where you are
+  (mainland China: `deploy/mainland-china.env`), not a proxy.
+- **Echo cancellation on the computer's own speakers** (`jev_interaction/echo.py`, in the `local` extra): WebRTC AEC3
+  fed what is actually played, then the transcript echo filter; the microphone stays open so you can cut in. A system
+  input that gives pure silence is left for the next one (`JEV_LOCAL_MIC` names one).
+- **An OpenAI-compatible judge** (`JUDGE_PROVIDER=openai-compatible`, `adapters/openai_judge.py`): any
+  chat model answering the engine's questions as JSON, for where Jev cannot be reached. A failure is no answer, never
+  an even split. Not benchmarked.
+- **Task reporting.** Progress and results are kept apart; a status question is answered by the writer with the
+  recorded state in front of it; whether to tell a result now is asked of Jev after a quiet, not forced by a clock.
+- **When the harness that lends its model goes away** the voice waits 20 s (`JEV_HARNESS_GONE_GRACE_S`), says once that
+  it is going offline, and the call server ends.
+- **No Codex connector.** The Codex plugin that was on `dev` (#14) and the Codex exec adapter of #15/#27 are both
+  left out of this release: the plugins are for Claude Code and DeepSeek Harness.
+
+- The coding agent's task says where it is: the agent on the line is told that "this folder" and "the project" are
+  known to the harness, so it hands such a request off instead of asking which folder.
+- **The README is the short way in.** It keeps what this is, the quickstart, how it works, the profiles and the results
+  at a glance; the rest moved word for word to `docs/`: the policy in full (`policy.md`), every benchmark table, chart
+  and trace with the tested knobs (`benchmarks.md`), providers, recommended setups and presets (`setup.md`), adding a
+  decision and the layout (`extending.md`), the comparison and the questions (`faq.md`), each in Chinese as well.
+- **Voice interaction from inside DeepSeek Harness.** A plugin (`connectors/deepseek-harness/`, added with
+  `dsh plugin add`): `/interaction` starts the call server and joins its hub, `/interaction stop` ends it,
+  `/interaction set NAME=value` is the first-run setup. The talking is done on the harness's own model, asked for
+  through the hub (`LLM_PROVIDER=harness`, `HarnessResponder`; a connector says `talks` in its hello), on the fast
+  model the user chose (`JEV_FAST_MODEL` as `provider/model`). `GET /harness/setup` says what is still to choose.
+  Checked in `dsh web` 0.2.2-rc.5 end to end with a synthetic voice.
+- A call that cannot be set up says so (`error`, `what: "call"`) instead of the line just closing. An IPv6 host in
+  brackets in `NO_PROXY` (DeepSeek Harness hands `[::1]` to what it starts) no longer stops every call from starting.
+- **Speech from any provider.** `ASR_PROVIDER=openai-compatible` and `TTS_PROVIDER=openai-compatible`
+  (`adapters/openai_speech.py`): any service that serves the OpenAI audio API (`/audio/transcriptions`,
+  `/audio/speech`), a model on your own machine included; the key is optional. The recognizer cuts clips on pauses and
+  sends each whole. The call on the computer's own speakers plays whatever format the chosen synthesizer sends (mp3,
+  wav, flac, ogg, raw PCM). Nothing of one vendor's is written for the user any more: what the chosen provider needs
+  (a voice, a model, an address) is asked for. Tested against a stand-in, not a real service yet.
+- **Voice interaction from inside Claude Code.** The plugin is `interaction` (`connectors/claude-code/`):
+  `/interaction:start` puts the session in a loop of `listen`, the work, `say`, and brings the voice up by itself on a
+  free port; `/interaction:stop` or Esc ends it. No channel, no launch flag, nothing to start beside the harness. The
+  talking is done by Claude Code's own fast model (`adapters/claude_cli.py`, `LLM_PROVIDER=claude-code`,
+  `JEV_FAST_MODEL`), which the session asks for the first time and which nothing starts without; another model
+  can be chosen instead. There is no page and no window: the call is on the computer's own microphone and speakers
+  (`jev_interaction/local.py`, `pip install "jev-interaction[local]"`; nothing cancels the echo there, so the
+  echo rule is looser for that call: `Config.echo_tail_s` 3 s, `echo_same` 0.7),
+  and what has to be chosen the first time is asked in the session (`setup`; keys go in `~/.jev-interaction/.env`,
+  never through the conversation). The personas `pet` and `pet_zh` are the desk companion that talks. This replaces
+  the channel connector and the standalone start of the entries below.
+
+- **The voice of a coding agent** (`docs/harness.md`). With `JEV_HARNESS=1` the call server is a hub for the coding
+  agents open on this machine (`jev_interaction/harness.py`): the agent on the line hands work to one as a background
+  task, says how far it has got when asked, tells you when it is done or needs your OK, and sleeps in between
+  (`Config.sleep_when_idle`: it may ask after you once in a quiet, and sleeps where a call would be hung up). A prompt you typed in the harness yourself is told
+  to you too once it has run 30 seconds. The first connector is for Claude Code (`connectors/claude-code/`, a plugin:
+  a channel for your words and Claude's `say`, hooks that report what it is doing through that same channel;
+  `jev-interaction channel`). A permission
+  prompt is told to you and answered on your screen; `JEV_VOICE_APPROVALS=1` passes a spoken allow or deny back.
+  Only a session started with the channel on joins the hub, and words it does not take fail the task with the reason
+  instead of hanging. The call server says where it is in `~/.jev-interaction/hub`, so no port is fixed.
+  Claude Code cannot be interrupted from outside, and its channels are a research preview that needs a launch flag.
+  Checked against Claude Code 2.1.280 up to the model's turn; no signed-in round trip yet.
+- **Background tasks: the agent hands work off and keeps talking** (`jev_interaction/tasks.py`, `docs/tasks.md`).
+  `Session(executors={"agent": ..., "memory": ...})` gives the call kinds of work that take longer than a breath: a
+  memory service, a model that thinks longer, a search, a coding agent in another window. The responder starts one with
+  a line of its own (`/task <kind>: <what to do>`, also `/tell <n>: ...` and `/stop <n>`) that is acted on and never
+  spoken. What happens to a task is an entry on the call's one record where it happened (started, come back, failed,
+  waiting on the user), read by the responder and by Jev alike; the bracketed line of every reply lists the tasks still
+  running and the ones with news not told yet, so the agent has the state in front of it each time it speaks. News is
+  told in a quiet (`Config.task_report_after_s`) or rides with the reply to what the user is saying. An executor is
+  anything with `run(task, tell) -> str`; `tell.progress(...)` reports how far it has got and `tell.ask(...)` puts a
+  question to the user through the agent. New events `task`. A call without executors reads every prompt as before.
+  Tested on stand-ins only so far: no recorded call with a real model yet, and whether to tell the news now is a clock,
+  not a question to Jev.
+- **Sleep.** With a task unfinished and `Config.sleep_after_s` (60 s) since the user and the agent last exchanged
+  anything (a line the agent says into the quiet on its own does not start the count again) the session sleeps:
+  no question goes to Jev and no audio to the recognizer. It wakes on the user's voice (`wake_voice_ms` in a row; the
+  last `sleep_preroll_ms` of audio is then heard, so the words that woke it are not lost), on a task's news, or when the
+  client says so (`{"type": "wake"}`, `{"type": "sleep"}`); a sound with no words after it puts it back to sleep with
+  nothing asked. A call with a task unfinished is not hung up. New events `sleep`, `wake`. The numbers are starting
+  values, not tuned; the voiceprint is not consulted on waking yet.
 - **Bailian reads the pace and cutting in better.** With `JEV_PROVIDER=bailian` each pace is asked as a choice between it
   and the plain pace (`judge/bailian.py`, `pace_facts`; what a pace says it is not goes with the plain option), and
   cutting in has a line of its own, 0.2 (`Config.sparring_min`): this judge ranks sparring right with lower numbers.

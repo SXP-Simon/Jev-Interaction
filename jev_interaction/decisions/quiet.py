@@ -15,10 +15,17 @@ The policy under "quiet" turns that into the one action. By default it is a thre
 way every time; what varies from one quiet to the next is when it is asked (Config.quiet_marks_s, jittered). A judge
 that fails says nothing.
 
+While a background task is unfinished (tasks.py) the call has something to wait for: it is not hung up, and once the
+quiet has lasted Config.sleep_after_s the session goes to sleep and this question is not asked again until it wakes
+(Session.sleep). Under Config.sleep_when_idle the agent stays on a desk all day: it may check on the user once in a
+quiet and not again, and where a call would be hung up it goes to sleep instead.
+
 Asked as one question about the whole quiet ("would the agent, being who they are, say something now?"), Jev answered
 "let it be" to nearly every written moment (33% right on tools/judge_bench.py --decisions); asked the facts, 100%.
 """
 from __future__ import annotations
+
+import os
 
 from ..judge import bailian as B
 from ..judge.client import probs as P
@@ -60,12 +67,18 @@ def allowed(quiet_s: float, spoke: int, *, lead_after_s: float, check_after_s: f
     return out
 
 
+def lead_enabled() -> bool:
+    """May the agent pick a quiet up or check on them on its own (`JEV_LEAD`, on unless set to 0/off/no)?"""
+    return (os.getenv("JEV_LEAD") or "1").strip().lower() not in ("0", "off", "false", "no")
+
+
 class Quiet(Decision):
     name = "quiet"
     policy = "quiet"
 
     async def on_tick(self, s, now):
-        if s.utt is None and not s.speaking and not s.generating and s.quiet_marks:
+        if (s.utt is None and not s.speaking and not s.generating and s.quiet_marks and not s.asleep
+                and not s.settled):               # it has stepped back: the quiet is theirs until they speak
             quiet_s = now - s.idle_since
             if quiet_s >= s.quiet_marks[0]:
                 s.quiet_marks.pop(0)
@@ -82,17 +95,36 @@ class Quiet(Decision):
         return B.quiet_state(text, m.agent_line, said[-1] if said else "", m.quiet_s, m.spoke_into_quiet, s.pace)
 
     def allowed(self, s, ctx):
-        return allowed(ctx["quiet_s"], s.spoke_into_quiet, lead_after_s=s.params().lead_after_s,
-                       check_after_s=s.cfg.check_min_quiet_s, hangup_after_s=s.cfg.hangup_min_quiet_s)
+        if s.safe_hold:                        # the safe word: nothing is said until they speak again
+            return ["wait"]
+        if s.quiet_mode():                     # they asked for quiet: the silence is theirs, nothing is said into it
+            return ["wait"]
+        if not lead_enabled():                 # a companion on a desk: nothing is said into a silence of its own accord
+            return ["wait"]                    # (a finished task is reported by _tasks_tick, not by this question)
+        if s.open_tasks():                     # work is going on and they are not talking: keep the quiet, no check-ins
+            return ["wait"]
+        out = allowed(ctx["quiet_s"], s.spoke_into_quiet, lead_after_s=s.params().lead_after_s,
+                      check_after_s=s.cfg.check_min_quiet_s, hangup_after_s=s.cfg.hangup_min_quiet_s)
+        if s.cfg.sleep_when_idle:              # beside them all day: it never asks whether they are still there (it is
+            if s.typing() or s.last_kind == "remark":   # the one that stays), says nothing while they are at the
+                return ["wait"]                # keyboard or after a word of its own they let pass, and "the call has
+                                               # ended" steps it back instead of hanging up
+            return [x for x in out if x != "check"]
+        return [x for x in out if x != "hang_up"] if s.open_tasks() else out
 
     def current(self, s, ctx):
-        return ctx["gen"] == s.gen and not s.speaking and not s.generating and s.utt is None
+        return ctx["gen"] == s.gen and not s.speaking and not s.generating and s.utt is None and not s.asleep
 
     async def apply(self, s, answers, ctx):
         quiet_s = ctx["quiet_s"]
         ps = probs(B.merge(answers), long=quiet_s >= s.cfg.check_min_quiet_s, may_hang_up="hang_up" in self.allowed(s, ctx))
         choice = self.choose(s, {"quiet": {"probabilities": ps}}, "quiet", ctx)
         await s.send(type="decision", what="quiet", action=choice, quiet_s=round(quiet_s, 1), probs=ps)
+        if s.cfg.sleep_when_idle:
+            busy = P(B.merge(answers), "busy")
+            if choice == "hang_up" or busy.get("busy", 0.0) > busy.get("not_busy", 1.0):
+                await s.sleep("quiet")         # goodbyes, or they said they are off to something: it steps back at
+                return                         # once, with no more words, and is there when they next speak
         if choice in LINES:
             s.spoke_into_quiet += 1
             s.hanging_up = choice == "hang_up"
