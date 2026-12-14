@@ -128,6 +128,10 @@ pipx install "jev-interaction[server,local]"
 #                     codex plugin add interaction@jev-interaction                              then  $interaction
 ```
 
+It can stay on all day (alpha in 0.5.0): quiet while you work, awake at your voice. It gets to know its owner's
+voice on the first call and keeps learning it, so a colleague talking beside you neither wakes it nor gets an answer
+([docs/voiceprint.md](docs/voiceprint.md)); between requests the session is idle and the keyboard stays yours.
+
 Setup, how it works and what is still open: [docs/harness.md](docs/harness.md). Background tasks and sleep in your own
 code (`Session(executors=...)`): [docs/tasks.md](docs/tasks.md).
 
@@ -246,6 +250,7 @@ knobs on, Jev-Interaction is first on 3 metrics and in the top three on 8.
 | [docs/benchmarks.md](docs/benchmarks.md) | every benchmark table, chart and trace; the tested knobs |
 | [docs/extending.md](docs/extending.md) | add a decision; the layout of the code |
 | [docs/harness.md](docs/harness.md) | voice interaction inside Claude Code, DeepSeek Harness and Codex: setup, how it works, what is open |
+| [docs/voiceprint.md](docs/voiceprint.md) | whose voice it is: the kept voiceprint of a desk companion's owner, and how it keeps learning |
 | [docs/tasks.md](docs/tasks.md) | background tasks and sleep: the agent hands work off and keeps talking |
 | [docs/adapters.md](docs/adapters.md) | the providers for each node, and adding your own |
 | [docs/protocol.md](docs/protocol.md) | the events between the server and a client |
@@ -277,7 +282,7 @@ If Jev-Interaction helps your research, please cite it. GitHub's **Cite this rep
   author  = {Yang, Hengjie and Wu, Zipeng},
   title   = {Jev-Interaction: full-duplex voice turn-taking as plain-language decisions},
   year    = {2026},
-  version = {0.3.0},
+  version = {0.5.0},
   url     = {https://github.com/native-bond-lab/Jev-Interaction},
   license = {Apache-2.0}
 }

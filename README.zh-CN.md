@@ -105,6 +105,8 @@ pipx install "jev-interaction[server,local]"
 #                      codex plugin add interaction@jev-interaction                              然后  $interaction
 ```
 
+它可以开一整天（0.5.0 里是 alpha）：你干活时它安静，你一开口它就醒。第一次通话它就认识主人的声音，之后越用越准，旁边同事说话既叫不醒它、它也不会接话（[docs/voiceprint.md](docs/voiceprint.md)，英文）；两次请求之间会话是空闲的，键盘还是你的。
+
 怎么配置、怎么工作、还有哪些没做完：见 [docs/harness.md](docs/harness.md)（英文）。在自己的代码里用后台任务和休眠（`Session(executors=...)`）：见 [docs/tasks.md](docs/tasks.md)（英文）。
 
 ## 它怎么工作
@@ -198,6 +200,7 @@ policies:
 | [docs/benchmarks.zh-CN.md](docs/benchmarks.zh-CN.md) | 全部基准表格、图和逐条原因；测过的旋钮 |
 | [docs/extending.zh-CN.md](docs/extending.zh-CN.md) | 新增一个决策；代码目录 |
 | [docs/harness.md](docs/harness.md) | 在 Claude Code、DeepSeek Harness 和 Codex 里语音交互：配置、原理、未完成的部分（英文） |
+| [docs/voiceprint.md](docs/voiceprint.md) | 这是谁的声音：桌面伙伴记住主人的声纹，并且越用越准（英文） |
 | [docs/tasks.md](docs/tasks.md) | 后台任务和休眠：把活交出去，嘴上接着聊（英文） |
 | [docs/adapters.md](docs/adapters.md) | 每个节点的服务商，以及怎么加自己的（英文） |
 | [docs/protocol.md](docs/protocol.md) | 服务端和客户端之间的事件（英文） |
@@ -228,7 +231,7 @@ policies:
   author  = {Yang, Hengjie and Wu, Zipeng},
   title   = {Jev-Interaction: full-duplex voice turn-taking as plain-language decisions},
   year    = {2026},
-  version = {0.3.0},
+  version = {0.5.0},
   url     = {https://github.com/native-bond-lab/Jev-Interaction},
   license = {Apache-2.0}
 }

@@ -202,8 +202,8 @@ export function apply(ctx) {
   async function talk(e) {
     const stop = new AbortController()
     s.talks.set(e.id, stop)
-    let said = false
-    const stall = setTimeout(() => { if (!said) stop.abort() }, STALL_MS)
+    let said = false, stalled = false
+    const stall = setTimeout(() => { if (!said) { stalled = true; stop.abort() } }, STALL_MS)
     try {
       let [provider, model] = String(e.model || '').includes('/') ? [e.model.split('/')[0], e.model.split('/').slice(1).join('/')] : ['', e.model]
       if (!provider) provider = s.agent?.model?.current()?.provider       // the session's own provider, a model of the user's choice
@@ -240,7 +240,8 @@ export function apply(ctx) {
       if (buf.trim()) tell({ type: 'talk_line', id: e.id, text: buf.trim() })
       tell({ type: 'talk_end', id: e.id })
     } catch (err) {
-      tell({ type: 'talk_end', id: e.id, ...(stop.signal.aborted ? {} : { error: String(err?.message || err).slice(0, 200) }) })
+      tell({ type: 'talk_end', id: e.id, ...(stalled ? { error: 'the fast model did not answer in time' }          // said, so the engine can fall back
+        : stop.signal.aborted ? {} : { error: String(err?.message || err).slice(0, 200) }) })
     } finally {
       clearTimeout(stall)
       s.talks.delete(e.id)
