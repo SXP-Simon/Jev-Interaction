@@ -286,31 +286,6 @@ def test_claude_codes_hooks_as_the_hubs_events():
     assert filled["tool_input"] == {"command": "npm test"}               # a field the hook did not have counts as empty
 
 
-def test_codex_progress_summarizes_commands_and_names_the_file_it_is_editing():
-    from jev_interaction.connectors import codex
-
-    assert codex._progress({"type": "command_execution", "command": "pytest tests/test_search.py -q"}) == (
-        "running the relevant tests")
-    assert codex._progress({"type": "command_execution"}) == "working through the task"
-    assert codex._progress({"type": "file_change", "changes": [{"path": "src/search.py"}]}) == "editing search.py"
-
-
-def test_voice_codex_tasks_use_a_writable_sandbox_and_valid_disabled_plugin_config():
-    import sys
-
-    from jev_interaction.connectors import codex
-
-    c = codex.CodexConnector("/work/app", codex_bin=["codex"])
-    c.threads["follow-up"] = "thread-1"
-    for argv in (c._argv("new-task"), c._argv("follow-up")):
-        assert 'sandbox_mode="workspace-write"' in argv
-        assert f"mcp_servers.{codex.MCP_NAME}.command={json.dumps(sys.executable)}" in argv
-        assert (f"mcp_servers.{codex.MCP_NAME}.args="
-                f"{json.dumps(['-m', 'jev_interaction.cli', 'connect', 'codex'])}") in argv
-        assert f"mcp_servers.{codex.MCP_NAME}.enabled=false" in argv
-        assert "--skip-git-repo-check" in argv
-
-
 class FakeHubSocket:
     def __init__(self):
         self.got = []
@@ -370,199 +345,6 @@ async def test_the_connector_is_an_mcp_server_with_three_tools_and_one_the_model
     assert [t["name"] for t in written()[-1]["result"]["tools"]] == ["listen", "say", "stop", "setup"]   # `hook` is for hooks only
     await c.on_mcp({"jsonrpc": "2.0", "id": 3, "method": "resources/list"})
     assert written()[-1]["error"]["code"] == -32601
-
-
-async def test_codex_exec_json_events_route_voice_tasks_progress_and_results_through_the_hub(tmp_path, monkeypatch):
-    import sys
-
-    from jev_interaction.connectors import codex
-
-    fake = tmp_path / "codex.py"
-    log = tmp_path / "codex-events.jsonl"
-    fake.write_text("""import json, os, sys
-prompt = sys.stdin.read()
-with open(os.environ["JEV_FAKE_CODEX_LOG"], "a", encoding="utf-8") as f:
-    f.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt}) + "\\n")
-print(json.dumps({"type": "thread.started", "thread_id": "thread-1"}), flush=True)
-print(json.dumps({"type": "item.started", "item": {"type": "command_execution"}}), flush=True)
-print(json.dumps({"type": "item.completed", "item": {"type": "command_execution"}}), flush=True)
-print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "The check passed."}}), flush=True)
-print(json.dumps({"type": "turn.completed"}), flush=True)
-""")
-    monkeypatch.setenv("JEV_FAKE_CODEX_LOG", str(log))
-    out, hub = io.StringIO(), FakeHubSocket()
-    c = codex.CodexConnector("/work/app", out=out, codex_bin=[sys.executable, str(fake)])
-    c.hub = hub
-    await c._mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
-    written = json.loads(out.getvalue().splitlines()[-1])
-    assert written["result"]["serverInfo"]["name"] == "jev-interaction-codex"
-    assert "codex exec --json" in written["result"]["instructions"]
-    await c._mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-    assert [tool["name"] for tool in json.loads(out.getvalue().splitlines()[-1])["result"]["tools"]] == [
-        "start", "stop", "status", "setup"]
-    assert c.service.llm_default is None and c.session_id
-
-    c.on = True
-    c.worker = asyncio.create_task(c._work())
-    await c._hub_event({"type": "prompt", "task": "8", "text": "inspect the failing route"})
-    await c.queue.join()
-    await c._hub_event({"type": "steer", "task": "8", "text": "also verify the response status"})
-    await c.queue.join()
-    invocations = [json.loads(line) for line in log.read_text().splitlines()]
-    assert invocations[0]["argv"][:2] == ["exec", "--json"]
-    assert "--cd" in invocations[0]["argv"]
-    assert invocations[0]["argv"][invocations[0]["argv"].index("--cd") + 1] == c.cwd
-    assert invocations[0]["prompt"] == "inspect the failing route"
-    resume = invocations[1]["argv"].index("resume")
-    assert invocations[1]["argv"][:2] == ["exec", "--json"]
-    assert invocations[1]["argv"][invocations[1]["argv"].index("--cd") + 1] == c.cwd
-    assert invocations[1]["argv"].index("--cd") < resume
-    assert invocations[1]["argv"][resume + 1] == "thread-1"
-    assert invocations[1]["prompt"] == "also verify the response status"
-    assert hub.got == [
-        {"type": "turn_start", "text": "inspect the failing route", "ours": True},
-        {"type": "progress", "text": "working through the task"},
-        {"type": "step_done"},
-        {"type": "turn_end", "text": "The check passed."},
-        {"type": "turn_start", "text": "also verify the response status", "ours": True},
-        {"type": "progress", "text": "working through the task"},
-        {"type": "step_done"},
-        {"type": "turn_end", "text": "The check passed."},
-    ]
-    await c.stop()
-
-
-async def test_restarting_codex_voice_does_not_run_prompts_left_from_the_previous_call(tmp_path, monkeypatch):
-    import sys
-
-    from jev_interaction.connectors import codex
-
-    fake = tmp_path / "codex.py"
-    log = tmp_path / "codex-events.jsonl"
-    fake.write_text("""import os
-with open(os.environ["JEV_FAKE_CODEX_LOG"], "a", encoding="utf-8") as f:
-    f.write("started")
-""")
-    service = type("Service", (), {"llm_default": None, "start": lambda self: ("ws://local", ""),
-                                   "stop": lambda self: None})()
-    c = codex.CodexConnector("/work/app", codex_bin=[sys.executable, str(fake)], service=service)
-    c.queue.put_nowait(("old-task", "a request from the previous call"))
-    c.pending["old-task"] = 1
-    c.threads["old-task"] = "old-thread"
-    c.hub = FakeHubSocket()
-    await c.stop()
-
-    monkeypatch.setenv("JEV_FAKE_CODEX_LOG", str(log))
-
-    async def join():
-        c.hub = FakeHubSocket()
-
-    c._join = join
-    assert "is on" in await c.start()
-    await asyncio.wait_for(c.queue.join(), timeout=1)
-    assert not log.exists()
-    assert not c.pending and not c.threads
-    await c.stop()
-
-
-async def test_codex_setup_keeps_provider_choices_but_rejects_api_keys(tmp_path, monkeypatch):
-    from jev_interaction.connectors import codex
-
-    monkeypatch.setenv("JEV_HOME", str(tmp_path))
-    out = io.StringIO()
-    c = codex.CodexConnector("/work/app", out=out)
-    await c._mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                  "params": {"name": "setup", "arguments": {"values": {"ASR_PROVIDER": "openai-compatible"}}}})
-    await settle()
-    assert "Kept" in json.loads(out.getvalue().splitlines()[-1])["result"]["content"][0]["text"]
-    assert (tmp_path / ".env").read_text() == "ASR_PROVIDER=openai-compatible\n"
-    await c._mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                  "params": {"name": "setup", "arguments": {"values": {"TTS_API_KEY": "do-not-save"}}}})
-    await settle()
-    assert "is a key" in json.loads(out.getvalue().splitlines()[-1])["result"]["content"][0]["text"]
-    assert "do-not-save" not in (tmp_path / ".env").read_text()
-
-
-async def test_codex_start_reports_a_missing_cli_before_starting_the_microphone_service(tmp_path):
-    from jev_interaction.connectors import codex
-
-    class Service:
-        llm_default = None
-        called = False
-
-        def start(self):
-            self.called = True
-            return "unused", ""
-
-    service = Service()
-    connector = codex.CodexConnector("/work/app", codex_bin=str(tmp_path / "codex-missing.exe"), service=service)
-    assert "set JEV_CODEX_BIN" in await connector.start()
-    assert not service.called and not connector.on
-
-
-async def test_codex_json_stream_that_stops_mid_task_is_terminated_with_a_bounded_error(tmp_path):
-    import sys
-
-    from jev_interaction.connectors import codex
-
-    fake = tmp_path / "codex.py"
-    fake.write_text("import time\nprint('{\"type\":\"thread.started\",\"thread_id\":\"t\"}', flush=True)\ntime.sleep(30)\n")
-    hub = FakeHubSocket()
-    c = codex.CodexConnector("/work/app", codex_bin=[sys.executable, str(fake)], task_timeout_s=1)
-    c.hub, c.on = hub, True
-    c.worker = asyncio.create_task(c._work())
-    started = asyncio.get_running_loop().time()
-    await c._hub_event({"type": "prompt", "task": "11", "text": "check the build"})
-    await c.queue.join()
-    assert asyncio.get_running_loop().time() - started < 4
-    assert hub.got[-1]["type"] == "turn_end" and "limit" in hub.got[-1]["error"]
-    await c.stop()
-
-
-async def test_cancelling_a_codex_cli_task_kills_it_without_reporting_a_stale_result(tmp_path):
-    import sys
-
-    from jev_interaction.connectors import codex
-
-    fake = tmp_path / "codex.py"
-    fake.write_text("import time\nprint('{\"type\":\"thread.started\",\"thread_id\":\"t\"}', flush=True)\ntime.sleep(30)\n")
-    hub = FakeHubSocket()
-    c = codex.CodexConnector("/work/app", codex_bin=[sys.executable, str(fake)], task_timeout_s=5)
-    c.hub, c.on = hub, True
-    c.worker = asyncio.create_task(c._work())
-    await c._hub_event({"type": "prompt", "task": "13", "text": "search for the bug"})
-    deadline = asyncio.get_running_loop().time() + 3
-    while "13" not in c.processes and asyncio.get_running_loop().time() < deadline:
-        await asyncio.sleep(0.01)
-    assert "13" in c.processes
-    await c._hub_event({"type": "cancel", "task": "13"})
-    await asyncio.wait_for(c.queue.join(), timeout=3)
-    assert [event["type"] for event in hub.got] == ["turn_start"]
-    assert not c.processes
-    await c.stop()
-
-
-async def test_codex_cli_that_lingers_after_turn_completed_does_not_delay_the_spoken_result(tmp_path):
-    import sys
-
-    from jev_interaction.connectors import codex
-
-    fake = tmp_path / "codex.py"
-    fake.write_text("""import json, time
-print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "Finished."}}), flush=True)
-print(json.dumps({"type": "turn.completed"}), flush=True)
-time.sleep(30)
-""")
-    hub = FakeHubSocket()
-    c = codex.CodexConnector("/work/app", codex_bin=[sys.executable, str(fake)], task_timeout_s=5)
-    c.hub, c.on = hub, True
-    c.worker = asyncio.create_task(c._work())
-    started = asyncio.get_running_loop().time()
-    await c._hub_event({"type": "prompt", "task": "12", "text": "verify the result"})
-    await c.queue.join()
-    assert asyncio.get_running_loop().time() - started < 4
-    assert hub.got[-1] == {"type": "turn_end", "text": "Finished."}
-    await c.stop()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows process trees use taskkill")
@@ -1088,6 +870,78 @@ async def test_claude_codes_own_model_talks_through_one_open_command_line(tmp_pa
     assert heard[1] == "(background task 1 started)\n[event: they spoke]\nHow far is it?"     # only what it had not heard
 
 
+# ---------------------------------------------------------------------- Codex's own model as the responder
+FAKE_CODEX = """#!/usr/bin/env python3
+import json, sys
+log = open(sys.argv[0] + ".log", "a")
+def note(x): log.write(json.dumps(x) + "\\n"); log.flush()
+def out(x): print(json.dumps(x), flush=True)
+note(sys.argv[1:])
+threads = 0
+for line in sys.stdin:
+    m = json.loads(line); method, given = m.get("method"), m.get("params") or {}
+    if method == "initialize": out({"id": m["id"], "result": {}})
+    elif method == "thread/start":
+        threads += 1; note({"thread": given}); out({"id": m["id"], "result": {"thread": {"id": f"t{threads}"}}})
+    elif method == "turn/start":
+        tid = given["threadId"]; note({"heard": given["input"][0]["text"], "thread": tid})
+        out({"id": m["id"], "result": {"turn": {"id": "u"}}})
+        out({"id": 900, "method": "item/commandExecution/requestApproval", "params": {"threadId": tid}})   # it asks: nothing is granted
+        for piece in ("Sure", " thing.\\nOn", " it."):
+            out({"method": "item/agentMessage/delta", "params": {"threadId": tid, "turnId": "u", "itemId": "i", "delta": piece}})
+        out({"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": "u", "status": "completed"}}})
+    elif method == "turn/interrupt": note({"interrupt": given["threadId"]})
+    elif "id" in m and "error" in m: note({"refused": m["id"]})
+"""
+
+
+async def test_codexs_own_model_talks_through_one_open_app_server(tmp_path):
+    from jev_interaction.adapters.codex_cli import CodexResponder
+    fake = tmp_path / "codex"
+    fake.write_text(FAKE_CODEX)
+    fake.chmod(0o755)
+    r = CodexResponder(model="fast-one", command_=str(fake))
+    first = [{"role": "system", "content": "You are Biscuit."}, {"role": "user", "content": "[event: they spoke]\nHello?"}]
+    assert [x async for x in r.lines(first)] == ["Sure thing.", "On it."]
+    more = [*first, {"role": "assistant", "content": "Sure thing.\nOn it."}, {"role": "user", "content": "(background task 1 started)"},
+            {"role": "user", "content": "[event: they spoke]\nHow far is it?"}]
+    async for line in r.lines(more):                                     # the listener stops at the first line ...
+        assert line == "Sure thing."
+        break
+    assert [x async for x in r.lines(more)] == ["Sure thing.", "On it."]  # ... and the next reply is still its own
+    other = [{"role": "system", "content": "You are Kai."}, *more[1:]]    # someone else on the line: a thread of their own
+    assert [x async for x in r.lines(other)] == ["Sure thing.", "On it."]
+    await r.aclose()
+    log = [json.loads(x) for x in (tmp_path / "codex.log").read_text().splitlines()]
+    argv = [x for x in log if isinstance(x, list)]
+    assert len(argv) == 1 and argv[0][0] == "app-server"                 # one process for the whole call
+    for off in ("plugins", "hooks", "shell_tool"):                       # it only talks: our own hooks never fire for it
+        assert argv[0][argv[0].index(off) - 1] == "--disable"
+    threads = [x["thread"] for x in log if isinstance(x, dict) and "heard" not in x and "thread" in x]
+    assert [t["model"] for t in threads] == ["fast-one", "fast-one"] and threads[0]["ephemeral"] and threads[0]["approvalPolicy"] == "never"
+    assert threads[0]["baseInstructions"].startswith("You are Biscuit.\n\nEverything you write here is said aloud")
+    heard = [x for x in log if isinstance(x, dict) and "heard" in x]
+    assert heard[0]["heard"] == "[event: they spoke]\nHello?"
+    assert heard[1]["heard"] == "(background task 1 started)\n[event: they spoke]\nHow far is it?"     # only what it had not heard
+    assert heard[3]["thread"] == "t2" and heard[3]["heard"].startswith("(The call so far, before you came on:")
+    assert any("refused" in x for x in log if isinstance(x, dict))       # what it asked for was answered, with a no
+
+
+def test_the_same_server_is_codexs_side_too(monkeypatch):
+    for name in ("HARNESS", "TALKER", "FAST"):
+        monkeypatch.setattr(CC, name, getattr(CC, name))                  # put back after the test
+    CC.be("codex")
+    assert (CC.HARNESS, CC.TALKER) == ("Codex", "codex")
+    assert CC.events({"hook_event_name": "PreToolUse", "tool_name": "shell", "tool_input": {"command": ["ls", "-la"]}})[1] == {"type": "progress", "text": "running: ls -la"}
+    assert CC.events({"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {}})[1]["text"] == "editing a file"
+    assert CC.events({"hook_event_name": "PreToolUse", "tool_name": "jev.listen", "tool_input": {}}) == []     # its own tools: not work
+    assert "Codex asks to use" in CC.events({"hook_event_name": "PermissionRequest", "tool_name": "shell", "tool_input": {}})[0]["text"]
+    plugin = json.loads((pathlib.Path(__file__).resolve().parent.parent / "connectors/codex/.codex-plugin/plugin.json").read_text())
+    hooks = plugin["hooks"]["hooks"]
+    assert set(hooks) == {"UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop"}
+    assert all(h["hooks"][0] | {"input": 0} == {"type": "mcp_tool", "server": "jev", "tool": "hook", "timeout": 5, "input": 0} for hs in hooks.values() for h in hs)
+
+
 # ---------------------------------------------------------------------- any provider that speaks the OpenAI audio API
 async def test_speech_from_any_openai_compatible_service_and_no_provider_is_chosen_for_the_user(monkeypatch):
     import httpx
@@ -1306,3 +1160,57 @@ async def test_a_waiter_ends_with_nothing_when_voice_is_turned_off_or_a_newer_on
     await call(c, 2, "stop")
     assert json.loads(await asyncio.wait_for(second.readline(), 2)) == {} and not list(CC.WAITERS.glob("*.port"))
     assert keep1 and keep2
+
+
+async def test_the_voice_says_once_and_the_server_ends_when_the_harness_never_comes_back(monkeypatch):
+    """The harness that lends its model crashed: the call must not sit listening with nobody to write its lines."""
+    from jev_interaction.server import app as server
+    sent, killed = [], []
+
+    class Voice:
+        closed, gen, speak_language = False, 3, "zh"
+
+        async def send(self, **event):
+            sent.append(event)
+
+    class Hub:
+        def talker(self):
+            return None
+
+        def voice(self):
+            return Voice()
+
+    call = asyncio.get_running_loop().create_task(asyncio.sleep(60))
+    monkeypatch.setattr(server, "HUB", Hub())
+    monkeypatch.setattr(server, "LOCAL", {"call": call})
+    monkeypatch.setattr(server, "HARNESS_GONE_GRACE_S", 0)
+    monkeypatch.setattr(server.os, "kill", lambda pid, sig: killed.append(sig))
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(server.asyncio, "sleep", lambda s: real_sleep(0))
+    await server._harness_gone()
+    await real_sleep(0)
+    assert [e["type"] for e in sent] == ["line"] and "断开" in sent[0]["text"] and sent[0]["gen"] == 4
+    assert call.cancelled() and killed and not server.LOCAL
+
+
+async def test_a_harness_that_rejoins_within_the_grace_keeps_the_call(monkeypatch):
+    from jev_interaction.server import app as server
+    killed = []
+
+    class Hub:
+        def talker(self):
+            return object()
+
+    monkeypatch.setattr(server, "HUB", Hub())
+    monkeypatch.setattr(server, "LOCAL", {"call": object()})
+    monkeypatch.setattr(server, "HARNESS_GONE_GRACE_S", 0)
+    monkeypatch.setattr(server.os, "kill", lambda pid, sig: killed.append(sig))
+    await server._harness_gone()
+    assert not killed and "call" in server.LOCAL
+
+
+def test_codex_keeps_the_listen_loop_since_it_has_no_hook_that_wakes_an_idle_session(monkeypatch):
+    monkeypatch.delenv("JEV_CONNECT_LOOP", raising=False)
+    assert CC.rewakes()
+    monkeypatch.setattr(CC, "HARNESS", "Codex")
+    assert not CC.rewakes()

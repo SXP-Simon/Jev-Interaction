@@ -1,7 +1,6 @@
 # Voice interaction inside a coding agent
 
-You are in Claude Code, Codex CLI, or DeepSeek Harness (where the command is `/interaction`). Start voice interaction from
-the harness, and from then on you can talk, to the computer itself: a voice
+You are in Claude Code (or DeepSeek Harness, where the command is `/interaction`, or Codex, where it is `$interaction`). You run `/interaction:start`, and from then on you can talk, to the computer itself: a voice
 companion hears you through its microphone, hands what you ask for to the session you are in, says how far it has got
 when you ask, and tells you through its speakers when it is done. While nothing is happening it sleeps. There is no
 page and no window.
@@ -34,18 +33,6 @@ they go in, `~/.jev-interaction/.env`, where their names are already waiting (th
 speech provider's). What you choose is kept in the same file. Then the session listens, and you can talk.
 `/interaction:stop` ends it, and so does pressing Esc while it is listening.
 
-## Set it up in Codex CLI
-
-1. Install the package: `python -m pip install "jev-interaction[server,local]"`.
-2. Register the connector: `codex mcp add jev-interaction -- jev-interaction connect codex`.
-3. Restart Codex, then ask it to call the connector's `start` tool.
-
-`start` starts the local call server and reports any missing voice settings. Configure the response model, Jev key, and
-speech providers in the Jev-Interaction settings page or `.env`; do not provide secrets in chat. Tasks travel from the
-hub to `codex exec --json` in the project folder; its progress and results return over the hub. Follow-up words resume
-the Codex task thread. This does not inject work into an already-running interactive Codex turn. The voice response
-model remains independent of the Codex task model.
-
 ## Set it up in DeepSeek Harness
 
 1. Install the package: `pipx install "jev-interaction[server,local]"` or `uv tool install "jev-interaction[server,local]"`.
@@ -66,6 +53,20 @@ Here the harness gives more than Claude Code does (`connectors/deepseek-harness/
 harness for a model directly, so each reply of the voice is written by the harness on the fast model
 (`LLM_PROVIDER=harness`: the call server asks, the plugin answers with `ctx.llm.stream`); a spoken request becomes a
 prompt of the session, something added while it works reaches the turn at its next step, and "stop" stops the turn.
+
+## Set it up in Codex
+
+1. Install the package: `pipx install "jev-interaction[server,local]"` or `uv tool install "jev-interaction[server,local]"`.
+   Codex has to be signed in (the desktop app's sign-in counts; its command line is found inside the app).
+2. `codex plugin marketplace add native-bond-lab/Jev-Interaction`, then `codex plugin add interaction@jev-interaction`.
+3. In a session: `$interaction`. `$interaction-stop` ends it.
+
+Codex's plugins have the same shape as Claude Code's (skills, an MCP server, hooks that call a tool of it), so this is
+the same server (`jev-interaction connect codex`) and the same loop of `listen`, the work, `say`. Two things differ.
+The talking is done by one `codex app-server` kept open for the call (`adapters/codex_cli.py`, `LLM_PROVIDER=codex`):
+a thread on the fast model you chose, with nothing of the coding agent left on, about 1.2 s to the first words of a
+reply (the greeting of a call takes about 10 s: the process connecting). And the fast model matters: the smallest one
+in Codex's list chatted but never handed a request to the session; the next ones up did.
 
 ## The microphone and the speakers
 
@@ -148,6 +149,15 @@ outcome). Not checked there: the call on real speakers and microphone (the engin
 Code's), `dsh` in the terminal (`--profile tui`), a DeepSeek model doing the talking, steering and stopping a turn
 by voice, a permission prompt.
 
+And in Codex (codex-cli 0.163, the one inside the desktop app, signed in): the plugin installs from this repository's
+marketplace and its server is listed; `codex exec '$interaction'` put a session in the loop; a synthetic voice asked
+to count the files in the folder, the reply was written by Codex's own fast model (1.7 s to the first words), the
+request reached the session, it ran its command, said the outcome with `say`, and the companion told it: three files,
+which was right; the session went back to listening. Not checked there: the hooks (Codex runs a plugin's hooks only
+once the user has trusted them, which a run without a person cannot do), so progress while a task runs, the report of
+a typed prompt and the Stop hook that keeps the loop; the interactive window and the desktop app; the call on real
+speakers and microphone.
+
 ## What is open
 
 For whoever picks this up. Each of these was seen on a real run or is a known gap, not a guess.
@@ -159,12 +169,14 @@ For whoever picks this up. Each of these was seen on a real run or is a known ga
 | the talking model | it sometimes says it will try again without writing the `/task` line; once in a while it writes its planning out, which is then spoken (it is told that everything it writes is said, `adapters/claude_cli.py`); it wrote `/task` as a tool call a few times (taken as it comes, `tasks.action`) |
 | progress updates | DeepSeek Harness assistant messages and tool activity are kept separately from task results; status answers use the latest report and observed steps, not the result as a completion guess |
 | when the news is told | after a quiet interval, Jev checks whether the result still fits the current conversation. Unclear decisions hold it; a new user turn can trigger another check. There is no age-based forced announcement |
+| the harness going away | the voice waits `JEV_HARNESS_GONE_GRACE_S` (20 s) for it to rejoin, then says once that it is going offline and the call server ends; the next `/interaction` starts a fresh one |
 | permission prompts | told to the user, answered on their screen. Answering by voice (the `PermissionRequest` hook can decide) is not wired |
-| stopping a task | Codex CLI tasks are terminated on cancellation; Claude Code cannot be interrupted from outside and finishes its current turn |
+| stopping a task | Claude Code and Codex cannot be interrupted from outside and finish their current turn |
 | other voices in the room | the local call has no voiceprint on; anyone's voice is heard and wakes it |
 | the generic speech adapters | `openai-compatible` recognition and synthesis are tested against a stand-in only, with no real service yet |
-| other harnesses | Codex tasks run through `codex exec --json` in the configured project folder, separate from an already-running interactive Codex turn. DeepSeek Harness is checked in `dsh web` only, and is not on npm |
-| audio devices | real microphone/speaker calls have been checked on macOS; automated platform and connector tests also run on Windows |
+| other harnesses | Codex's is checked without its hooks and outside the interactive window; DeepSeek Harness's in `dsh web` only, and it is not on npm. The hub's protocol for another one is at the top of `harness.py` |
+| the fast model | it has to follow the `/task` convention: Codex's smallest did not. Nothing checks this at setup; a test line at first run could |
+| other systems | real calls checked on macOS; Windows support (process handling, key file permissions) is written but not tested in CI |
 
 To see what a session really does, in what order: `JEV_CONNECT_LOG=/tmp/connect.log` in Claude Code's environment
 writes every tool call the plugin's server gets and what it answered.

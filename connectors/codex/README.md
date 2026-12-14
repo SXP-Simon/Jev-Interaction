@@ -1,46 +1,25 @@
-# Codex CLI
+# interaction: talk to Codex out loud
 
-The Codex MCP server exposes voice lifecycle and non-secret settings controls. Voice tasks travel over
-Jev-Interaction's local hub to `codex exec --json`; Codex's JSONL events return progress and results to the hub. Each
-voice task runs in the configured project folder and gets a Codex CLI thread that can be resumed for follow-up words.
-This adapter does not inject work into an already-running interactive Codex turn.
+A Codex plugin. `$interaction` brings up a voice companion for the session you are in: it hears you, hands what you ask
+for to the session, tells you how it is going and when it is done, and sleeps in between. `$interaction-stop` ends it.
+
+- The session keeps working on its own model. The talking is done by a fast model of Codex's own that you choose the
+  first time (the session asks you), on the account you are signed in to: no second key.
+- Nothing to start beside Codex, and no page or window: the plugin's server brings the voice up on the computer's own
+  microphone and speakers when the session first listens, and takes it down when the session ends.
+- Speech recognition and synthesis are providers of your choice. None is chosen for you.
 
 ## Install
 
-Install Jev-Interaction with its local call server and audio support:
+    pipx install "jev-interaction[server,local]"        # or: uv tool install "jev-interaction[server,local]"
+    codex plugin marketplace add native-bond-lab/Jev-Interaction
+    codex plugin add interaction@jev-interaction
 
-```powershell
-python -m pip install "jev-interaction[server,local]"
-codex mcp add jev-interaction -- jev-interaction connect codex
-```
+Codex asks once whether to trust the plugin's hooks; they only tell the voice what the session is doing.
 
-Restart Codex after adding the MCP server. Ask it to start voice interaction or call the `start` tool. The first run
-starts the local call server and reports any speech or Jev settings still needed. Configure provider names and keys in
-the settings page or the user's `.env` file. The `setup` tool can store provider names and other non-secret choices;
-it rejects API keys.
+## The fast model
 
-When the user asks a task by voice, the connector starts a Codex CLI task in the same project folder. It translates
-Codex CLI's JSONL progress and final message events into the hub's progress and result events. Follow-up words resume
-that task's Codex thread. The task timeout defaults to 30 minutes and can be changed with
-`JEV_CODEX_TASK_TIMEOUT_S`. Cancelling a task or stopping voice interaction terminates its process tree.
+Pick one from Codex's own list (`/model`) that follows instructions well. The smallest one we tried chatted but never
+handed a request to the session; the next ones up did, at about the same speed.
 
-The call's speaking model and speech recognition/synthesis providers are selected by Jev-Interaction settings. They
-are independent of Codex CLI's task model and credentials.
-
-## Configuration
-
-`codex mcp add` stores the connector under the user's Codex MCP configuration. To use a particular Python
-installation, set the command explicitly:
-
-```toml
-[mcp_servers.jev-interaction]
-command = "C:\\path\\to\\python.exe"
-args = ["-m", "jev_interaction.cli", "connect", "codex"]
-startup_timeout_sec = 90
-```
-
-The connector uses the MCP process working directory as the Codex project folder. `JEV_HOME` can point Jev-Interaction
-settings and call logs at a chosen directory.
-
-If Codex CLI is not on `PATH`, set `JEV_CODEX_BIN` to its executable path. The connector also checks the
-`CODEX_CLI_PATH` environment variable supplied by Codex.
+Setup and how it works: [docs/harness.md](../../docs/harness.md).
