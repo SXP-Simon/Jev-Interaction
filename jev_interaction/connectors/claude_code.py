@@ -1,8 +1,7 @@
-"""A harness's side of voice interaction: the server of the `interaction` plugin, for Claude Code
-(connectors/claude-code/) and for Codex (connectors/codex/), whose plugins have the same shape.
+"""Claude Code's side of voice interaction: the server of the `interaction` plugin (connectors/claude-code/).
 
 The harness starts this process with the session, as an MCP server on stdio. Nothing happens until the user runs the
-plugin's start command (/interaction:start in Claude Code, $interaction in Codex); then the session itself keeps the
+plugin's start command (/interaction:start); then the session itself keeps the
 loop going, with three tools:
 
     listen    waits for what the user asks for out loud and returns it. The first call brings the voice up: it finds
@@ -16,7 +15,7 @@ There is no page and no window. What has to be chosen the first time is asked in
 it, they go in ~/.jev-interaction/.env.
 
 So the session works as it always does, on its own model; the talking is done by the call server, on the fast model the
-user chose (JEV_FAST_MODEL, the harness's own: adapters/claude_cli.py, adapters/codex_cli.py). No channel and no launch
+user chose (JEV_FAST_MODEL, the harness's own: adapters/claude_cli.py). No channel and no launch
 flag are involved.
 
 The harness's hooks report what the session is doing by calling a fourth tool, `hook`, which the model is never shown
@@ -25,7 +24,7 @@ The harness's hooks report what the session is doing by calling a fourth tool, `
 Between requests the session is idle, so the keyboard is the user's and slash commands run at once. A second Stop hook
 (bin/wait.mjs, asyncRewake) waits in the background and wakes the session with the next thing asked out loud
 (`rewakes`). The older loop, one endless turn of `listen` calls kept going by a Stop hook that answered "call listen",
-is still there for a Claude Code without asyncRewake (JEV_CONNECT_LOOP=listen), and is what Codex uses.
+is still there for a Claude Code without asyncRewake (JEV_CONNECT_LOOP=listen).
 
 The hub's small protocol is in harness.py. What Claude Code cannot do from outside: a turn that is running cannot be
 interrupted, so more words for a task are heard when it next listens.
@@ -88,8 +87,8 @@ def rewakes() -> bool:
     (hooks.json: the Stop hook with asyncRewake, bin/wait.mjs). So what they type, slash commands included, is taken at
     once: a session kept inside one endless turn of `listen` calls held every command until the turn ended, which it
     never did (/interaction:stop sat queued for 32 minutes). JEV_CONNECT_LOOP=listen keeps the older loop, for a
-    Claude Code without asyncRewake. Codex has no such hook, so its session keeps the older loop."""
-    return HARNESS == "Claude Code" and (os.getenv("JEV_CONNECT_LOOP") or "").strip().lower() != "listen"
+    Claude Code without asyncRewake."""
+    return (os.getenv("JEV_CONNECT_LOOP") or "").strip().lower() != "listen"
 
 
 def asked(task: str, text: str, then: str) -> str:
@@ -583,17 +582,6 @@ class Connector:
             self.service.stop()                   # what this session started ends with it
 
 
-KINDS = {"claude-code": ("Claude Code", "claude-code", "haiku"), "codex": ("Codex", "codex", "gpt-6-luna")}
-
-
-def be(harness: str) -> None:
-    """The same server for another harness whose plugins have the same shape (skills, an MCP server, hooks that call
-    a tool of it): Codex's. What differs is its name, and whose model does the talking."""
-    global HARNESS, TALKER, FAST
-    HARNESS, TALKER, FAST = KINDS[harness]
-
-
-def main(url: str | None = None, cwd: str | None = None, harness: str = "claude-code") -> int:
-    be(harness)
+def main(url: str | None = None, cwd: str | None = None) -> int:
     asyncio.run(Connector(cwd or os.getenv("CLAUDE_PROJECT_DIR") or os.getenv("JEV_PROJECT_DIR") or os.getcwd(), url=url).run())
     return 0

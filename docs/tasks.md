@@ -28,7 +28,7 @@ Anything with `describe` (one sentence telling the responder what this kind of t
 | `async steer(task, text)` (optional) | more words from the user while it runs |
 
 A memory lookup, a longer-thinking model and a search use `run` alone. A coding agent in another window (Claude Code,
-Codex, DeepSeek Harness) uses all of it: it reports progress, asks for permission, and can be steered or stopped.
+DeepSeek Harness) uses all of it: it reports progress, asks for permission, and can be steered or stopped.
 
 ## What the responder does
 

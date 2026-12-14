@@ -1,4 +1,4 @@
-"""A coding agent in another window as an executor: Claude Code, Codex, DeepSeek Harness.
+"""A coding agent in another window as an executor: Claude Code, DeepSeek Harness.
 
 One hub on this machine. On one side the voice (the Sessions on a call); on the other the connectors, one per harness
 session: a thin piece that lives with the harness, pushes the user's words in and reports what happens. Every harness

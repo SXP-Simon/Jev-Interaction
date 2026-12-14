@@ -2,7 +2,7 @@
 
 ## 0.5.0 — 2026-12-14 (alpha)
 
-The voice of a coding agent, as plugins for Claude Code, DeepSeek Harness and Codex, and a companion that can stay
+The voice of a coding agent, as plugins for Claude Code and DeepSeek Harness, and a companion that can stay
 beside you all day. **Alpha:** the engine's tests pass and each piece was checked on recorded or synthetic calls, but
 the newest behaviours (the kept voiceprint that keeps learning, the rules taken from our product's engine, the
 microphone fallback) have had little time on real calls. What is still open is listed in `docs/harness.md`.
@@ -18,7 +18,7 @@ microphone fallback) have had little time on real calls. What is still open is l
   `jev-interaction voiceprint` records it by hand (`--mic`, a live level, `--forget`).
 - **Claude Code: the session is idle between requests.** A waiter (`bin/wait.mjs`, a Stop hook with asyncRewake)
   wakes it with the next thing asked out loud, so the keyboard and slash commands stay yours; the older endless
-  `listen` loop is kept for a Claude Code without asyncRewake (`JEV_CONNECT_LOOP=listen`) and for Codex.
+  `listen` loop is kept for a Claude Code without asyncRewake (`JEV_CONNECT_LOOP=listen`).
 - **More of the call is Jev's to judge, as in our product.** Both talking at once is asked as facts about the user's
   words over the line (`Config.floor_facts`); listening sounds are asked as facts (`listen_facts`); a sound with no
   words is asked what it is; who words are for and whether a result was told are questions too. The rules these
@@ -40,14 +40,9 @@ microphone fallback) have had little time on real calls. What is still open is l
   recorded state in front of it; whether to tell a result now is asked of Jev after a quiet, not forced by a clock.
 - **When the harness that lends its model goes away** the voice waits 20 s (`JEV_HARNESS_GONE_GRACE_S`), says once that
   it is going offline, and the call server ends.
+- **No Codex connector.** The Codex plugin that was on `dev` (#14) and the Codex exec adapter of #15/#27 are both
+  left out of this release: the plugins are for Claude Code and DeepSeek Harness.
 
-- **Voice interaction from inside Codex.** A plugin (`connectors/codex/`, from this repository's marketplace:
-  `codex plugin marketplace add native-bond-lab/Jev-Interaction`): `$interaction` puts the session in the loop of
-  `listen`, the work, `say`; `$interaction-stop` ends it. It is the same server as Claude Code's
-  (`jev-interaction connect codex`). The talking is done by Codex's own fast model through one `codex app-server` kept
-  open for the call (`adapters/codex_cli.py`, `LLM_PROVIDER=codex`, `JEV_FAST_MODEL`; `JEV_CODEX_BIN` names the command
-  line when it is not found, `JEV_FAST_EFFORT` its reasoning effort, `low` by default). Checked end to end with a
-  signed-in Codex and a synthetic voice; its hooks are not checked yet.
 - The coding agent's task says where it is: the agent on the line is told that "this folder" and "the project" are
   known to the harness, so it hands such a request off instead of asking which folder.
 - **The README is the short way in.** It keeps what this is, the quickstart, how it works, the profiles and the results
