@@ -1,0 +1,73 @@
+// The camera owns its video track independently of the call's microphone and audio socket.
+window.JevCamera = class {
+  constructor(video, update) {
+    this.video = video;
+    this.update = update;
+    this.active = null;
+  }
+
+  async start() {
+    if (this.active) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.Worker || !window.OffscreenCanvas || !window.createImageBitmap) {
+      this.update('unsupported');
+      return;
+    }
+    const run = this.active = { busy: false };
+    this.update('starting');
+    const fail = () => { if (this.active === run) this.stop('failed'); };
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }, audio: false,
+      });
+      if (this.active !== run) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      run.stream = stream;
+      const track = stream.getVideoTracks()[0];
+      track.onended = fail;
+      this.video.srcObject = stream;
+      await this.video.play();
+      if (this.active !== run) return;
+      const worker = run.worker = new Worker('vision-worker.js');
+      worker.onerror = worker.onmessageerror = fail;
+      worker.onmessage = ({ data }) => {
+        if (this.active !== run) return;
+        if (data.failed) return fail();
+        if (data.done) run.busy = false;
+        this.update('live', data);
+      };
+      const sample = async () => {
+        if (this.active !== run || run.busy || track.muted || this.video.readyState < 2) return;
+        run.busy = true; // one in flight, including the asynchronous bitmap copy
+        const timestampMs = Math.round(performance.timeOrigin + performance.now());
+        let bitmap;
+        try {
+          bitmap = await createImageBitmap(this.video);
+          if (this.active !== run) return;
+          worker.postMessage({ bitmap, timestampMs }, [bitmap]);
+          bitmap = null; // the worker now owns it
+        } catch {
+          fail();
+        } finally {
+          bitmap?.close();
+        }
+      };
+      run.timer = setInterval(sample, 200);
+      sample();
+    } catch (error) {
+      if (this.active === run) this.stop(error.name === 'NotAllowedError' ? 'denied' : 'failed');
+    }
+  }
+
+  stop(state = 'off') {
+    const run = this.active;
+    if (!run) return;
+    this.active = null;
+    clearInterval(run.timer);
+    run.worker?.terminate(); // discard the entire ring and any in-flight encoding
+    run.stream?.getTracks().forEach(track => { track.onended = null; track.stop(); });
+    this.video.srcObject = null;
+    this.update(state);
+  }
+};
