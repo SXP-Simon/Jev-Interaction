@@ -28,7 +28,8 @@ microphone fallback) have had little time on real calls. What is still open is l
   reply; a rebuilt recognizer keeps the audio that arrived meanwhile and is connected before the old one is let go.
 - **Faster and steadier answers.** The first sentence of a reply goes to the voice while the rest is written;
   provider connections are kept open; a reply being written is not dropped because the recognizer spoke again; a
-  result that came back while it talked is told at the next quiet. `JEV_PROXY` is a proxy for the judge only.
+  result that came back while it talked is told at the next quiet. `JEV_PROXY` is a proxy for the judge only, for trying things; we recommend services that answer where you are
+  (mainland China: `deploy/mainland-china.env`), not a proxy.
 - **Echo cancellation on the computer's own speakers** (`jev_interaction/echo.py`, in the `local` extra): WebRTC AEC3
   fed what is actually played, then the transcript echo filter; the microphone stays open so you can cut in. A system
   input that gives pure silence is left for the next one (`JEV_LOCAL_MIC` names one).

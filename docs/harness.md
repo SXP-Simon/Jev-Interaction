@@ -28,7 +28,9 @@ The first time, the session asks you what to use, in Claude Code itself:
 
 None is chosen for you.
 
-Nothing starts until the fast model is chosen. Keys are not typed into the conversation: the session names the file
+Choose speech providers and a judge that answer where you are: in mainland China the ones in
+[`deploy/mainland-china.env`](../deploy/mainland-china.env), elsewhere the global ones ([setup.md](setup.md)); a proxy
+in between is not recommended. Nothing starts until the fast model is chosen. Keys are not typed into the conversation: the session names the file
 they go in, `~/.jev-interaction/.env`, where their names are already waiting (the judge's, `JEV_API_KEY`, and the
 speech provider's). What you choose is kept in the same file. Then the session listens, and you can talk.
 `/interaction:stop` ends it, and so does pressing Esc while it is listening.
