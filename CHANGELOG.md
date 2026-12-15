@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **One persona for the coding agent's voice, `voice`.** The desk-pet personas `pet` and `pet_zh` are gone: the
+  plugins are a voice interaction layer and nothing else. The persona is written in English and speaks the language
+  the user speaks. `JEV_LOCAL_PROFILE` still picks another.
+- The plugins carry the project's logo as their icon.
+- **A permission prompt can be answered out loud, by default.** Your spoken allow / deny is passed back to the
+  harness, in DeepSeek Harness too now (its plugin dropped the answer before). The screen still works: whichever
+  comes first. `JEV_VOICE_APPROVALS=0` leaves it to the screen alone.
+- **DeepSeek Harness: a turn you typed is known as yours.** The plugin reported every turn as one the voice had
+  pushed; a turn typed in the harness is now told apart, so the voice keeps out of the way while you type and takes
+  a long one up to tell you when it is done, as with Claude Code.
+
 ## 0.5.1 — 2026-12-15 (alpha)
 
 Settings named for the role they play, keys asked for the plugin's own way, and models on your own machine.
