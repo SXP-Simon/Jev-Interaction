@@ -1,4 +1,4 @@
-// Private to one camera activation. Only preview stats return to the page.
+// Private to one camera activation. JPEGs leave this worker only on a local query.
 'use strict';
 importScripts('vision-core.js');
 
@@ -12,8 +12,10 @@ let frameId = 0;
 
 function report(done) {
   const latest = history.at(history.size - 1);
+  const oldest = history.at(0);
   postMessage({ done, count: history.size, bytes: history.bytes, frameId: latest?.frameId,
-    timestampMs: latest?.timestampMs, motionScore: latest?.metadata.motionScore });
+    oldestFrameId: oldest?.frameId, oldestMs: oldest?.timestampMs, timestampMs: latest?.timestampMs,
+    motionScore: latest?.metadata.motionScore, normalizedMotionScore: latest?.metadata.normalizedMotionScore });
 }
 
 // Also age out stalled/muted streams. Don't keep the last thumbnail as a separate reference.
@@ -23,7 +25,22 @@ setInterval(() => {
   if (count !== history.size) report(false);
 }, 500);
 
-onmessage = async ({ data: { bitmap, timestampMs } }) => {
+function answer({ id, query }) {
+  const count = history.size;
+  try {
+    const { frames, ...range } = history.query(query, now());
+    const selected = frames.map(({ frameId, timestampMs, width, height, jpeg, metadata }) =>
+      ({ frameId, timestampMs, width, height, jpeg, metadata, expiresAtMs: timestampMs + history.maxAgeMs }));
+    postMessage({ type: 'result', id, result: { ...range, frames: selected } });
+  } catch {
+    postMessage({ type: 'result', id, error: 'invalid' });
+  }
+  if (history.size !== count) report(false);
+}
+
+onmessage = async ({ data }) => {
+  if (data.type === 'query') return answer(data);
+  const { bitmap, timestampMs } = data;
   try {
     const scale = Math.min(1, 640 / bitmap.width, 480 / bitmap.height);
     const width = Math.max(1, Math.round(bitmap.width * scale));

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 
-test('worker pairs JPEG and gray samples, reports stats only and expires frames while idle', async () => {
+function fixture() {
   const messages = [], clock = { timeOrigin: 1000, now: () => elapsed };
   let elapsed = 0, expire, closed = 0;
   class Canvas {
@@ -22,9 +22,16 @@ test('worker pairs JPEG and gray samples, reports stats only and expires frames 
   env.importScripts('vision-worker.js');
   const send = value => env.onmessage({ data: { timestampMs: 1000 + elapsed,
     bitmap: { width: 1280, height: 720, value, close() { closed++; } } } });
+  const query = (id, options) => env.onmessage({ data: { type: 'query', id, query: options } });
+  return { send, query, messages, env, expire, advance(ms) { elapsed += ms; }, get closed() { return closed; } };
+}
+
+test('worker pairs JPEG and gray samples, reports stats only and expires frames while idle', async () => {
+  const worker = fixture();
+  const { send, messages, env, advance, expire } = worker;
   await send(0);
   assert.equal(messages[0].motionScore, null);
-  elapsed = 200;
+  advance(200);
   await send(100);
   const f = vm.runInContext('history.at(1)', env);
   assert.equal(f.width, 640);
@@ -38,12 +45,40 @@ test('worker pairs JPEG and gray samples, reports stats only and expires frames 
   assert.equal(f.metadata.normalizedMotionScore, 0);
   assert.equal(f.metadata.contrast, 0);
   assert.equal(f.metadata.sharpness, 0);
-  assert.equal(closed, 2);
+  assert.equal(worker.closed, 2);
   assert.equal(messages[1].count, 2);
+  assert.equal(messages[1].oldestFrameId, 1);
+  assert.equal(messages[1].normalizedMotionScore, 0);
   assert.ok(!('jpeg' in messages[1]) && !('gray' in messages[1]));
-  elapsed += 30000;
+  advance(30000);
   expire();
   assert.equal(messages.at(-1).bytes, 0);
   await send(100);
   assert.equal(messages.at(-1).motionScore, null);
+});
+
+test('only requested JPEGs are returned, with deadlines and no raw gray arrays', async () => {
+  const { send, query, messages, advance } = fixture();
+  for (const v of [0, 100, 200]) { await send(v); advance(200); }
+  const options = { startMs: 1000, endMs: 1200, count: 1, strategy: 'uniform' };
+  await query(1, options);
+  const { type, id, result } = messages.at(-1);
+  assert.equal(type, 'result');
+  assert.equal(id, 1);
+  assert.equal(result.matched, 2);
+  assert.equal(result.frames.length, 1);
+  const [frame] = result.frames;
+  assert.equal(await frame.jpeg.text(), '100');
+  assert.equal(frame.expiresAtMs, 31200);
+  assert.equal(frame.metadata.brightness, 100);
+  assert.ok(!('gray' in frame));
+  await query(2, { ...options, count: 0 });
+  assert.equal(messages.at(-1).error, 'invalid');
+  advance(30000);
+  await query(3, options);
+  assert.equal(messages.at(-2).result.frames.length, 0);
+  assert.equal(messages.at(-1).count, 0);
+  assert.equal(messages.at(-1).done, false);
+  await send(50);
+  assert.equal(messages.at(-1).count, 1);
 });

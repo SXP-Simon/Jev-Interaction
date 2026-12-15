@@ -12,7 +12,7 @@ window.JevCamera = class {
       this.update('unsupported');
       return;
     }
-    const run = this.active = { busy: false };
+    const run = this.active = { busy: false, requests: 0 };
     this.update('starting');
     const fail = () => { if (this.active === run) this.stop('failed'); };
     try {
@@ -33,6 +33,14 @@ window.JevCamera = class {
       worker.onerror = worker.onmessageerror = fail;
       worker.onmessage = ({ data }) => {
         if (this.active !== run) return;
+        if (data.type === 'result') {
+          const pending = run.pending;
+          if (pending && pending.id === data.id) {
+            if (data.error) pending.reject(new Error(data.error));
+            else pending.resolve(data.result);
+          }
+          return; // a query can finish while convertToBlob is still in flight
+        }
         if (data.failed) return fail();
         if (data.done) run.busy = false;
         this.update('live', data);
@@ -40,7 +48,7 @@ window.JevCamera = class {
       const sample = async () => {
         if (this.active !== run || run.busy || track.muted || this.video.readyState < 2) return;
         run.busy = true; // one in flight, including the asynchronous bitmap copy
-        const timestampMs = Math.round(performance.timeOrigin + performance.now());
+        const timestampMs = this.now();
         let bitmap;
         try {
           bitmap = await createImageBitmap(this.video);
@@ -60,11 +68,35 @@ window.JevCamera = class {
     }
   }
 
+  now() {
+    return Math.round(performance.timeOrigin + performance.now());
+  }
+
+  async query({ startOffsetMs, endOffsetMs, count, strategy = 'keyframes' }) {
+    const run = this.active;
+    if (!run?.worker || run.pending) throw new Error('unavailable');
+    if (![startOffsetMs, endOffsetMs].every(Number.isFinite)) throw new Error('invalid');
+    const anchorMs = this.now(), id = ++run.requests;
+    const query = { startMs: anchorMs + startOffsetMs, endMs: anchorMs + endOffsetMs, count, strategy };
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('timeout')), 3000);
+        run.pending = { id, resolve, reject, timer };
+        run.worker.postMessage({ type: 'query', id, query });
+      });
+      return { anchorMs, ...result };
+    } finally {
+      clearTimeout(run.pending.timer);
+      run.pending = null;
+    }
+  }
+
   stop(state = 'off') {
     const run = this.active;
     if (!run) return;
     this.active = null;
     clearInterval(run.timer);
+    run.pending?.reject(new Error('closed'));
     run.worker?.terminate(); // discard the entire ring and any in-flight encoding
     run.stream?.getTracks().forEach(track => { track.onended = null; track.stop(); });
     this.video.srcObject = null;
