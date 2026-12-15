@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Browser camera, frame history and selection
+        run: node --test tests/*.test.cjs
       - run: npm test
         working-directory: connectors/deepseek-harness
       - run: node --test bin/connect.test.mjs
