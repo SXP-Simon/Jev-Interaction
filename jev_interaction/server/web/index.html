@@ -49,9 +49,44 @@
   <video id="cameraPreview" muted playsinline hidden></video>
   <div class="camera-stats" id="cameraStats" hidden>
     <span data-i18n="camera_buffer">Frames</span><b id="cameraFrames"></b>
+    <span data-i18n="camera_span">Span</span><b id="cameraSpan"></b>
     <span data-i18n="camera_motion">Change</span><b id="cameraMotion"></b>
+    <span data-i18n="camera_adjusted">Adjusted</span><b id="cameraAdjusted"></b>
   </div>
   <p id="cameraHint"></p>
+  <details id="cameraHistory" hidden>
+    <summary data-i18n="history_title">Local history</summary>
+    <form id="historyForm" autocomplete="off">
+      <label class="history-anchor"><span data-i18n="history_anchor">Reference</span>
+        <select id="historyAnchor">
+          <option value="now" data-i18n="history_now">Now</option>
+          <option value="user_speech_start" data-i18n="history_start">Speech start (est.)</option>
+          <option value="user_speech_end" data-i18n="history_end">Speech end (est.)</option>
+        </select>
+      </label>
+      <div class="history-range">
+        <label><span data-i18n="history_from">From (s)</span>
+          <input type="number" id="historyFrom" min="-30" max="30" step="0.1" value="-10" required>
+        </label>
+        <label><span data-i18n="history_to">To (s)</span>
+          <input type="number" id="historyTo" min="-30" max="30" step="0.1" value="0" required>
+        </label>
+        <label><span data-i18n="history_limit">Max frames</span>
+          <input type="number" id="historyCount" min="1" max="8" value="4" required>
+        </label>
+      </div>
+      <p data-i18n="history_hint">Negative means before the reference. Only cached frames are available.</p>
+      <div class="history-actions">
+        <select id="historyStrategy" data-i18n-aria="history_strategy" aria-label="Sampling">
+          <option value="keyframes" data-i18n="history_keys">Keyframes</option>
+          <option value="uniform" data-i18n="history_uniform">Uniform</option>
+        </select>
+        <button type="submit" id="historyShow" data-i18n="history_show">Review</button>
+      </div>
+    </form>
+    <p id="historyStatus" role="status"></p>
+    <div id="historyFrames"></div>
+  </details>
 </aside>
 
 <main class="main">
@@ -152,6 +187,7 @@
 <script src="settings.js"></script>
 <script src="personas.js"></script>
 <script src="camera.js"></script>
+<script src="vision-history.js"></script>
 <script src="client.js"></script>
 </body>
 </html>

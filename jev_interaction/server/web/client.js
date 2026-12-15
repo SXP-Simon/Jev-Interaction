@@ -12,6 +12,17 @@
     en: {
       camera: 'Camera', camera_live: 'Local preview', camera_starting: 'Opening camera…',
       camera_off: 'Turn off', camera_cancel: 'Cancel', camera_buffer: 'Frames', camera_motion: 'Change',
+      camera_span: 'Span', camera_adjusted: 'Adjusted',
+      history_title: 'Local history', history_anchor: 'Reference', history_now: 'Now',
+      history_start: 'Speech start (est.)', history_end: 'Speech end (est.)',
+      history_from: 'From (s)', history_to: 'To (s)', history_limit: 'Max frames',
+      history_hint: 'Negative values go back in time. Only cached frames are available.',
+      history_strategy: 'Sampling', history_keys: 'Keyframes', history_uniform: 'Uniform', history_show: 'Review',
+      history_found: '{n} matched · {k} shown', history_expired: 'These frames have expired.',
+      history_partial: 'Partial range',
+      history_empty: 'No cached frames in this interval.', history_invalid: 'Start must be at or before the end.',
+      history_speech: 'Speak during a call and pause briefly. Speech times are estimated from microphone volume.',
+      history_failed: 'Could not load these frames. Try again.', history_frame: 'Frame',
       camera_hint: 'Up to 30 seconds in memory on this device. Turning off clears the buffer.',
       camera_error: 'Camera unavailable', camera_denied: 'Allow camera access in your browser and try again.',
       camera_failed: 'Check your camera and try again. Voice still works.',
@@ -50,6 +61,17 @@
     zh: {
       camera: '摄像头', camera_live: '本地预览', camera_starting: '正在打开摄像头…',
       camera_off: '关闭', camera_cancel: '取消', camera_buffer: '缓存帧数', camera_motion: '帧差',
+      camera_span: '跨度', camera_adjusted: '校正后',
+      history_title: '本地回看', history_anchor: '参考时刻', history_now: '现在',
+      history_start: '最近发声开始（估计）', history_end: '最近发声结束（估计）',
+      history_from: '起点（秒）', history_to: '终点（秒）', history_limit: '最多帧数',
+      history_hint: '负数表示参考时刻之前，正数表示之后。只显示已缓存的画面。',
+      history_strategy: '取帧方式', history_keys: '关键帧', history_uniform: '均匀取帧', history_show: '查看画面',
+      history_found: '命中 {n} 帧 · 显示 {k} 帧', history_expired: '这组画面已过期。',
+      history_partial: '仅覆盖部分时段',
+      history_empty: '这段时间没有缓存画面。', history_invalid: '起点不能晚于终点。',
+      history_speech: '请在通话中说话并短暂停顿。发声时间由麦克风音量估计。',
+      history_failed: '读取画面失败，请重试。', history_frame: '画面',
       camera_hint: '画面只在本机内存保留最多 30 秒，关闭即清空。',
       camera_error: '摄像头不可用', camera_denied: '请在浏览器中允许摄像头权限后重试。',
       camera_failed: '请检查摄像头后重试。语音仍可使用。',
@@ -107,20 +129,25 @@
 
   // ---------- local camera (opt-in, also usable before a call) ----------
   let cameraState = 'off';
+  const percent = value => value == null ? '—' : (100 * value).toFixed(1) + '%';
   const camera = new window.JevCamera($('cameraPreview'), (state, stats) => {
     if (cameraState !== state) {
       cameraState = state;
       paintCamera();
     }
     $('cameraFrames').textContent = stats ? String(stats.count) : '';
-    $('cameraMotion').textContent = stats?.motionScore == null ? '—' : (100 * stats.motionScore).toFixed(1) + '%';
+    $('cameraSpan').textContent = stats?.count ? ((stats.timestampMs - stats.oldestMs) / 1000).toFixed(1) + ' s' : '—';
+    $('cameraMotion').textContent = percent(stats?.motionScore);
+    $('cameraAdjusted').textContent = percent(stats?.normalizedMotionScore);
+    cameraHistory.update(stats);
   });
+  const cameraHistory = new window.JevVisionHistory(camera, t);
   function paintCamera() {
     const live = cameraState === 'live', starting = cameraState === 'starting';
     $('cameraToggle').setAttribute('aria-pressed', String(live || starting));
     $('cameraToggle').title = t(live ? 'camera_off' : starting ? 'camera_cancel' : 'camera');
     $('cameraPanel').hidden = cameraState === 'off';
-    $('cameraPreview').hidden = $('cameraStats').hidden = !live;
+    $('cameraPreview').hidden = $('cameraStats').hidden = $('cameraHistory').hidden = !live;
     $('cameraStatus').textContent = t(live ? 'camera_live' : starting ? 'camera_starting' : 'camera_error');
     $('cameraStop').textContent = t(live ? 'camera_off' : starting ? 'camera_cancel' : 'close');
     $('cameraHint').textContent = t(live || starting || cameraState === 'off' ? 'camera_hint' : 'camera_' + cameraState);
@@ -669,7 +696,7 @@
     document.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === l)));
     $('callLabel').textContent = t(phase === 'call' ? 'hang_up' : 'call'); $('call').title = $('callLabel').textContent;
     $('statusText').textContent = t('st_' + (shownState || 'idle'));
-    renderCards(); paintSetup(); paintCamera(); window.JevSettings.relabel();
+    renderCards(); paintSetup(); paintCamera(); cameraHistory.relabel(); window.JevSettings.relabel();
   }
 
   // ---------- wiring ----------
@@ -681,6 +708,7 @@
   $('logClose').onclick = () => drawer(false);
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if ($('cameraHistory').contains(e.target)) return;   // space toggles the summary, never the call
     if (window.JevSettings.isOpen() || window.JevPersonas.isOpen()) return;   // the setup flow and the editor have their own keys
     const tag = (e.target.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (e.code === 'Space' && !typing && tag !== 'a' && (tag !== 'button' || e.target.classList.contains('card'))) { e.preventDefault(); $('call').click(); }
