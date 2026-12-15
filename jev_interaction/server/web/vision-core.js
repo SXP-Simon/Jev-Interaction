@@ -71,14 +71,21 @@ function uniformFrames(frames, count) {
 
 // A change peak often catches a moving hand. Prefer a clear view once it settles.
 function keyFrames(frames, count) {
-  const settled = [], scenes = [];
+  const settled = [], scenes = [], brief = [];
   const sharper = (a, b) => a.metadata.sharpness > b.metadata.sharpness ? a : b;
+  // A long gap cannot establish stability, even if both endpoints look alike.
+  const still = frames.map((f, i) => i > 0 && f.metadata.normalizedMotionScore != null &&
+    f.metadata.normalizedMotionScore <= 0.02 && f.timestampMs - frames[i - 1].timestampMs <= 600);
   let inScene = false;
-  for (let i = 1; i < frames.length; i++) {
-    const f = frames[i], delta = f.metadata.normalizedMotionScore;
-    // A long gap cannot establish stability, even if both endpoints look alike.
-    if (delta == null || delta > 0.02 || f.timestampMs - frames[i - 1].timestampMs > 600) {
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    if (!still[i]) {
       inScene = false;
+      // A one-tick appearance has no settled neighbour. Spend a spare slot only
+      // on a local sharpness peak, never on every frame of the transition.
+      const detail = f.metadata.sharpness;
+      if (!still[i + 1] && detail > 0 && detail >= (frames[i - 1]?.metadata.sharpness ?? 0) &&
+          detail >= (frames[i + 1]?.metadata.sharpness ?? 0)) brief.push(f);
       continue;
     }
     settled.push(f);
@@ -91,7 +98,7 @@ function keyFrames(frames, count) {
   const distinct = (a, b) => a !== b && normalizedChange(a.gray, b.gray, a.metadata, b.metadata) >= 0.005;
   // Cover separate scenes first, then small changes within a scene. For continuous
   // movement use the whole window. Compare against at most eight chosen thumbnails.
-  for (const pool of settled.length ? [scenes, settled] : [frames]) {
+  for (const pool of settled.length ? [scenes, settled, brief] : [frames]) {
     if (selected.length === count) break;
     let remaining = pool.filter(f => selected.every(s => distinct(f, s)));
     while (remaining.length && selected.length < count) {

@@ -48,6 +48,15 @@ test('a small change near the edge remains eligible within a stable scene', () =
   assert.ok(get(4, 'uniform')[2].metadata.normalizedMotionScore < 0.02);
 });
 
+test('spare slots recover a sharp one-tick appearance without adding a blurred transition', () => {
+  const flash = sequence([background, background, object, background, background]);
+  assert.deepEqual(ids(flash(4)), [1, 2]);
+  assert.deepEqual(ids(flash(1)), [4]); // equal sharpness, one slot favours the latest stable view
+  assert.deepEqual(ids(sequence([background, background, moving, background, background])(4)), [1]);
+  assert.deepEqual(ids(sequence([background, background, moving, object])(4)), [1, 3]);
+  assert.deepEqual(ids(sequence([object, moving, background, background])(4)), [0, 3]);
+});
+
 test('continuous change still yields distinct, chronological candidates within bounds', () => {
   const get = sequence([background, object, moving, background, object]);
   assert.deepEqual(ids(get(5)), [0, 2, 4]);
