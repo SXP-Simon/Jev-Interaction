@@ -6,11 +6,14 @@ Pass --channel chrome to use an installed Chrome instead. No server, keys or dev
 
 import argparse
 import json
+import subprocess
 from contextlib import contextmanager
+from mimetypes import guess_type
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
+from vision_audio import compare_audio
 
 WEB = Path(__file__).resolve().parents[1] / "jev_interaction" / "server" / "web"
 ORIGIN = "http://127.0.0.1:8080"
@@ -64,7 +67,7 @@ def check_retention(page):
 
 
 @contextmanager
-def call_page(browser):
+def call_page(browser, baseline=None):
     """Isolate each call and reject unexpected traffic, including unsolicited images."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, service_workers="block")
     errors, chunks, controls = [], [], []
@@ -78,8 +81,13 @@ def call_page(browser):
                 if path in responses:
                     return route.fulfill(json=responses[path])
                 file = WEB / (path[1:] or "index.html")
-                if file.parent == WEB and file.is_file() and urlsplit(request.url).query in ("", "lang=zh"):
-                    return route.fulfill(path=file)
+                if file.parent == WEB and urlsplit(request.url).query in ("", "lang=zh"):
+                    if baseline:
+                        # Resolve every asset against the same commit, without changing the working tree.
+                        data = subprocess.check_output(["git", "show", f"{baseline}:./{file.name}"], cwd=WEB, timeout=10)
+                        return route.fulfill(body=data, content_type=guess_type(file.name)[0])
+                    if file.is_file():
+                        return route.fulfill(path=file)
             if request.method == "POST" and path == "/api/call-report":
                 data = request.post_data_json
                 if set(data) <= {"at", "ctx", "frames", "rate", "muted"} and len(request.post_data_buffer) < 150:
@@ -104,7 +112,7 @@ def call_page(browser):
         assert not errors, errors
         assert set(chunks) == {6400}, set(chunks)
         assert len(controls) == 1 and set(controls[0]) == {"type", "profile", "language"} and controls[0]["type"] == "start"
-        assert page.evaluate("tracks.every(t => t.readyState === 'ended') && !cameraPreview.srcObject && !jpegURLs.size")
+        assert page.evaluate("tracks.every(t => t.readyState === 'ended') && !window.cameraPreview?.srcObject && !jpegURLs.size")
         assert not page.workers
     finally:
         page.close()
@@ -240,7 +248,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel")
     parser.add_argument("--retention", action="store_true", help="repeat 24 queries and wait a full cache lifetime")
+    parser.add_argument("--audio", action="store_true", help="compare PCM delivery in two simultaneous calls")
+    parser.add_argument("--baseline-ref", help="local Git revision for the audio-only control (default: this checkout, camera off)")
+    parser.add_argument("--report", type=Path, help="write audio comparison metrics to JSON, without media")
     args = parser.parse_args()
+    if not args.audio and (args.baseline_ref or args.report):
+        parser.error("--baseline-ref and --report require --audio")
+    baseline = None
+    if args.baseline_ref:
+        baseline = subprocess.check_output(
+            ["git", "rev-parse", "--verify", "--end-of-options", args.baseline_ref + "^{commit}"], cwd=WEB, text=True, timeout=10
+        ).strip()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel=args.channel,
                                      args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
@@ -250,5 +268,8 @@ if __name__ == "__main__":
             with call_page(browser) as (page, chunks, controls):
                 check(page, chunks, controls, args.retention)
             print(f"PASS - {len(chunks)} PCM blocks in the lifecycle test, only start controls, no uploads, URLs and tracks released")
+            if args.audio:
+                with call_page(browser, baseline) as (control, _, _), call_page(browser) as (candidate, _, _):
+                    compare_audio(control, candidate, baseline, args.report)
         finally:
             browser.close()
