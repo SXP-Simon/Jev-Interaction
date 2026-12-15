@@ -1,12 +1,14 @@
 {
   "name": "interaction",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Talk to Claude Code out loud. /interaction:start brings up a voice companion that hears you, hands what you ask for to this session, and tells you when it is done. Full-duplex: it knows when you have finished, lets you cut in, and sleeps when nothing is happening.",
+  "icon": "./.claude-plugin/icon.png",
   "author": {
     "name": "Native Bond Lab"
   },
   "homepage": "https://github.com/native-bond-lab/Jev-Interaction",
   "repository": "https://github.com/native-bond-lab/Jev-Interaction",
+  "license": "Apache-2.0",
   "keywords": [
     "voice",
     "interaction",
@@ -16,15 +18,13 @@
     "jev": {
       "command": "node",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/bin/connect.mjs",
-        "--cwd",
-        "${CLAUDE_PROJECT_DIR}"
+        "${CLAUDE_PLUGIN_ROOT}/scripts/connect.mjs"
       ],
       "timeout": 3600000,
       "env": {
-        "JUDGE_API_KEY": "${user_config.judge_api_key}",
-        "ASR_API_KEY": "${user_config.asr_api_key}",
-        "TTS_API_KEY": "${user_config.tts_api_key}"
+        "CLAUDE_PLUGIN_OPTION_JUDGE_API_KEY": "${user_config.judge_api_key}",
+        "CLAUDE_PLUGIN_OPTION_ASR_API_KEY": "${user_config.asr_api_key}",
+        "CLAUDE_PLUGIN_OPTION_TTS_API_KEY": "${user_config.tts_api_key}"
       }
     }
   },
@@ -47,5 +47,8 @@
       "description": "The key of the voice provider you choose. Leave empty for one that needs none (edge, a local server).",
       "sensitive": true
     }
-  }
+  },
+  "privacyPolicyUrl": "https://github.com/native-bond-lab/Jev-Interaction/blob/main/PRIVACY.md",
+  "supportUrl": "https://github.com/native-bond-lab/Jev-Interaction/issues",
+  "documentationUrl": "https://github.com/native-bond-lab/Jev-Interaction/blob/main/docs/harness.md"
 }

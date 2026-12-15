@@ -22,7 +22,7 @@ The harness's hooks report what the session is doing by calling a fourth tool, `
 (hooks of type mcp_tool): a prompt typed, a tool about to run, a permission asked, the turn ended.
 
 Between requests the session is idle, so the keyboard is the user's and slash commands run at once. A second Stop hook
-(bin/wait.mjs, asyncRewake) waits in the background and wakes the session with the next thing asked out loud
+(scripts/wait.mjs, asyncRewake) waits in the background and wakes the session with the next thing asked out loud
 (`rewakes`). The older loop, one endless turn of `listen` calls kept going by a Stop hook that answered "call listen",
 is still there for a Claude Code without asyncRewake (JEV_CONNECT_LOOP=listen).
 
@@ -85,7 +85,7 @@ VOICE_ON = ("Voice interaction is on. End your turn now, with a few words that i
 
 def rewakes() -> bool:
     """Between requests the session is idle and a background hook wakes it when the user asks for something out loud
-    (hooks.json: the Stop hook with asyncRewake, bin/wait.mjs). So what they type, slash commands included, is taken at
+    (hooks.json: the Stop hook with asyncRewake, scripts/wait.mjs). So what they type, slash commands included, is taken at
     once: a session kept inside one endless turn of `listen` calls held every command until the turn ended, which it
     never did (/interaction:stop sat queued for 32 minutes). JEV_CONNECT_LOOP=listen keeps the older loop, for a
     Claude Code without asyncRewake."""
@@ -314,6 +314,7 @@ class Connector:
         self.waits = None                         # the server the session's waiter connects to (rewakes)
         self.waiter: asyncio.Task | None = None   # the one waiter that gets the next request: the newest
         self.keys: set[str] = set()               # the names the waiter may look this server up by
+        self.loop = False                         # no hook wakes this session: it waits in `listen` (connectors/agent.py)
         self._lock = threading.Lock()
 
     def note(self, what: str, **more) -> None:
@@ -457,7 +458,7 @@ class Connector:
                         "user; when it has answered, call listen again. One after the other: listen waits.")
             self.turn = None
             await self.to_hub({"type": "turn_end", "text": ""})
-        if rewakes():                             # the session goes idle; its waiter brings the next request (hooks.json)
+        if rewakes() and not self.loop:           # the session goes idle; its waiter brings the next request (hooks.json)
             await self.open_waits()
             if self.prompts.empty():
                 return VOICE_ON

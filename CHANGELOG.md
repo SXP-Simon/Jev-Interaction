@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.2 — 2026-12-15 (alpha)
+
+- **A skills-only plugin for Claude Code, `jev-voice`.** Claude's plugin directory takes an MCP server and hooks from
+  verified organizations only, so there is a second plugin with neither: two skills that have Claude run
+  `jev-interaction agent listen | say | setup | stop` itself (`connectors/agent.py`; one small process per project
+  folder holds the link to the call server). Any agent that can run a command can use the same four. It hears a task
+  start and its outcome; the step-by-step progress, typed turns and spoken permission prompts are the full plugin's.
+- **One persona for the coding agent's voice, `voice`.** The desk-pet personas `pet` and `pet_zh` are gone: the
+  plugins are a voice interaction layer and nothing else. The persona is written in English and speaks the language
+  the user speaks. `JEV_LOCAL_PROFILE` still picks another.
+- The plugins carry the project's logo as their icon.
+- **A permission prompt can be answered out loud, by default.** Your spoken allow / deny is passed back to the
+  harness, in DeepSeek Harness too now (its plugin dropped the answer before). The screen still works: whichever
+  comes first. `JEV_VOICE_APPROVALS=0` leaves it to the screen alone.
+- **DeepSeek Harness: a turn you typed is known as yours.** The plugin reported every turn as one the voice had
+  pushed; a turn typed in the harness is now told apart, so the voice keeps out of the way while you type and takes
+  a long one up to tell you when it is done, as with Claude Code.
+- **DeepSeek Harness: keys in the harness's own credential store.** A key given with `/interaction set` is kept in
+  `ctx.credentials` (the harness's `.credentials.yaml`) when the harness has that store, and handed to the call server
+  when it starts, instead of being written to `~/.jev-interaction/.env`. Without the store, as before.
+- Claude Code plugin, for the plugin directory's checks: its scripts are in `scripts/` (was `bin/`), the server's
+  command names no variable but the plugin's own folder (the session's folder is the one it starts in), and the three
+  keys arrive under `CLAUDE_PLUGIN_OPTION_...` names.
+
 ## 0.5.1 — 2026-12-15 (alpha)
 
 Settings named for the role they play, keys asked for the plugin's own way, and models on your own machine.
