@@ -1,16 +1,54 @@
 // Shared by the camera worker and the offline tests. No DOM or network access.
 'use strict';
 
-function measureGray(rgba, previous) {
+function levels(gray) {
+  let sum = 0, squares = 0;
+  for (let i = 0; i < gray.length; i++) {
+    sum += gray[i];
+    squares += gray[i] * gray[i];
+  }
+  const brightness = sum / gray.length;
+  return { brightness, contrast: Math.sqrt(Math.max(0, squares / gray.length - brightness ** 2)) };
+}
+
+// Compare structure even during auto-exposure. Limit gain in nearly flat scenes.
+function normalizedChange(a, b, left = levels(a), right = levels(b)) {
+  const gainA = 40 / Math.max(8, left.contrast), gainB = 40 / Math.max(8, right.contrast);
+  let changed = 0;
+  for (let i = 0; i < a.length; i++) {
+    const delta = (a[i] - left.brightness) * gainA - (b[i] - right.brightness) * gainB;
+    if (Math.abs(delta) > 28) changed++;
+  }
+  return changed / a.length;
+}
+
+// Four-neighbour Laplacian variance on the thumbnail. Ignore borders and row seams.
+function sharpness(gray, width) {
+  if (width < 3 || gray.length < 3 * width) return 0;
+  let sum = 0, squares = 0, count = 0;
+  for (let row = width; row + 2 * width <= gray.length; row += width) {
+    for (let i = row + 1; i < row + width - 1; i++) {
+      const d = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width];
+      sum += d;
+      squares += d * d;
+      count++;
+    }
+  }
+  return Math.max(0, squares / count - (sum / count) ** 2);
+}
+
+function measureGray(rgba, previous, width = 64) {
   const gray = new Uint8Array(rgba.length / 4);
-  let sum = 0, changed = 0;
+  let changed = 0;
   for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
     const y = Math.round(0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2]);
     gray[i] = y;
-    sum += y;
     if (previous && Math.abs(y - previous[i]) > 28) changed++;
   }
-  return { gray, brightness: sum / gray.length, motionScore: previous ? changed / gray.length : null };
+  const stats = levels(gray);
+  return { gray, ...stats, sharpness: sharpness(gray, width),
+    motionScore: previous ? changed / gray.length : null,
+    normalizedMotionScore: previous ? normalizedChange(gray, previous, stats) : null };
 }
 
 // Oldest first. Byte budget covers both image payloads, excluding object overhead.

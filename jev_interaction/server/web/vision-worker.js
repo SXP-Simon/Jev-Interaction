@@ -36,11 +36,10 @@ onmessage = async ({ data: { bitmap, timestampMs } }) => {
     thumbnail.drawImage(color, 0, 0, small.width, small.height);
     const pixels = thumbnail.getImageData(0, 0, small.width, small.height).data;
     history.expire(now());
-    const { gray, brightness, motionScore } = measureGray(pixels, history.at(history.size - 1)?.gray);
+    const { gray, ...metadata } = measureGray(pixels, history.at(history.size - 1)?.gray, small.width);
     const jpeg = await color.convertToBlob({ type: 'image/jpeg', quality: 0.7 });
     if (jpeg.type !== 'image/jpeg') throw new Error('JPEG unavailable');
-    history.append({ frameId: ++frameId, timestampMs, width, height, jpeg, gray,
-      metadata: { brightness, motionScore } }, now());
+    history.append({ frameId: ++frameId, timestampMs, width, height, jpeg, gray, metadata }, now());
     report(true);
   } catch {
     postMessage({ failed: true });

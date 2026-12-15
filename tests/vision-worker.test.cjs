@@ -35,6 +35,9 @@ test('worker pairs JPEG and gray samples, reports stats only and expires frames 
   assert.equal(f.gray.length, 3072);
   assert.equal(f.metadata.brightness, 100);
   assert.equal(f.metadata.motionScore, 1);
+  assert.equal(f.metadata.normalizedMotionScore, 0);
+  assert.equal(f.metadata.contrast, 0);
+  assert.equal(f.metadata.sharpness, 0);
   assert.equal(closed, 2);
   assert.equal(messages[1].count, 2);
   assert.ok(!('jpeg' in messages[1]) && !('gray' in messages[1]));
