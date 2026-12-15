@@ -121,3 +121,57 @@ test('timeout, stale replies, query errors and shutdown leave no pending reader'
   await assert.rejects(pending, /closed/);
   assert.ok(worker.terminated);
 });
+
+test('speech anchors use capture time, exclude hangover and ignore later transcript delays', async () => {
+  const { camera, calls } = fixture();
+  let time = 10000;
+  camera.now = () => time;
+  await camera.start();
+  const block = level => { time += 100; camera.observeAudio(level, 100); };
+  const ask = anchor => camera.query({ anchor, startOffsetMs: -2000, endOffsetMs: 1000, count: 2 });
+  async function read(anchor) {
+    const pending = ask(anchor), { query, id } = calls.at(-1);
+    camera.active.worker.onmessage({ data: { type: 'result', id, result: { frames: [] } } });
+    return { ...query, anchorMs: (await pending).anchorMs };
+  }
+  block(0.8); block(0);
+  await assert.rejects(ask('user_speech_start'), /no-speech/);
+  block(0.4); block(0.5); // 10.2–10.4 s
+  assert.equal((await read('user_speech_start')).anchorMs, 10200);
+  block(0); block(0); block(0.5); // brief pause, last voice at 10.7 s
+  for (let i = 0; i < 4; i++) block(0);
+  await assert.rejects(ask('user_speech_end'), /no-speech/);
+  block(0);
+  time += 4000;
+  const result = await read('user_speech_end');
+  assert.equal(result.anchorMs, 10700);
+  assert.deepEqual([result.startMs, result.endMs], [8700, 11700]);
+  assert.equal((await read('now')).anchorMs, 15200);
+  assert.equal((await read('user_speech_start')).anchorMs, 10200);
+  block(0.7); block(0.7);
+  await assert.rejects(ask('user_speech_end'), /no-speech/);
+  camera.resetSpeech();
+  await assert.rejects(ask('user_speech_start'), /no-speech/);
+  await assert.rejects(ask('asr_arrival'), /invalid/);
+  camera.stop();
+});
+
+test('no microphone history crosses camera runs or a gap between isolated spikes', async () => {
+  const { camera } = fixture();
+  let time = 1000;
+  camera.now = () => time;
+  const ask = () => camera.query({ ...request, anchor: 'user_speech_start' });
+  camera.observeAudio(1, 100);
+  await camera.start();
+  camera.observeAudio(1, 100);
+  time += 1000;
+  camera.observeAudio(1, 100);
+  await assert.rejects(ask(), /no-speech/);
+  time += 100;
+  camera.observeAudio(1, 100);
+  assert.equal(camera.active.speech.startMs, 1900);
+  camera.stop();
+  await camera.start();
+  await assert.rejects(ask(), /no-speech/);
+  camera.stop();
+});

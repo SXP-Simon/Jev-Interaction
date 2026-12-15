@@ -285,7 +285,7 @@
       case 'wake': note({ tone: 'go', kind: 'sleep', label: 'awake', detail: m.why }); break;
       case 'voiceprint': note({ tone: 'info', kind: 'voice', label: t(m.state === 'enrolled' ? 'voice_ready' : 'voice_skipped') }); break;
       case 'busy': showNotice(m.text, true); break;
-      case 'queue': waiting = { ahead: m.ahead, wait_s: m.wait_s }; break;       // every line is taken: the server holds this caller in line
+      case 'queue': waiting = { ahead: m.ahead, wait_s: m.wait_s }; camera.resetSpeech(); break;
       case 'ready': waiting = null; callStart = performance.now(); break;      // a line is free: the call starts now
       case 'error':
         if (m.what === 'settings') window.JevSettings.open();          // at the first step that is not ready
@@ -489,6 +489,9 @@
       const x = e.inputBuffer.getChannelData(0);
       let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
       micLevel = Math.min(1, Math.sqrt(sum / x.length) * 7);
+      if (sock && sock === ws && sock.readyState === 1 && !waiting && !enroll) {
+        camera.observeAudio(micLevel, e.inputBuffer.duration * 1000);
+      }
       for (let i = 0; i < x.length; i += ratio) buf.push(Math.max(-1, Math.min(1, x[Math.floor(i)])));
       while (buf.length >= 3200) {                              // 200 ms at 16 kHz
         const frame = new Int16Array(buf.splice(0, 3200).map((v) => v * 32767));
