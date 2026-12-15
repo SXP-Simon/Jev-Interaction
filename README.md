@@ -244,6 +244,7 @@ knobs on, Jev-Interaction is first on 3 metrics and in the top three on 8.
 | | |
 |---|---|
 | [docs/setup.md](docs/setup.md) | every node and its providers, recommended setups (global / mainland China), presets, a Hugging Face Space |
+| [Local camera history](docs/passive-vision.md) | review frames on this device by time or recent microphone activity, with uniform sampling or keyframes |
 | [docs/policy.md](docs/policy.md) | the call policy in full: moments, questions, paces, personas |
 | [docs/benchmarks.md](docs/benchmarks.md) | every benchmark table, chart and trace; the tested knobs |
 | [docs/extending.md](docs/extending.md) | add a decision; the layout of the code |
