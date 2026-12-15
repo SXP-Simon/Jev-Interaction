@@ -51,9 +51,30 @@ function measureGray(rgba, previous, width = 64) {
     normalizedMotionScore: previous ? normalizedChange(gray, previous, stats) : null };
 }
 
+// Sampling can skip busy ticks. Space targets by time, reserving a distinct frame for each.
+function uniformFrames(frames, count) {
+  if (frames.length <= count) return frames;
+  const last = frames.length - 1;
+  if (count === 1) return [frames[last]];
+  const firstMs = frames[0].timestampMs, step = (frames[last].timestampMs - firstMs) / (count - 1);
+  const result = [frames[0]];
+  let i = 1;
+  for (let j = 1; j < count - 1; j++) {
+    const target = firstMs + step * j;
+    while (i < frames.length - count + j &&
+      Math.abs(frames[i + 1].timestampMs - target) < Math.abs(frames[i].timestampMs - target)) i++;
+    result.push(frames[i++]);
+  }
+  result.push(frames[last]);
+  return result;
+}
+
 // Oldest first. Byte budget covers both image payloads, excluding object overhead.
 class FrameRing {
   constructor({ capacity = 150, maxAgeMs = 30000, maxBytes = 12 * 1024 * 1024 } = {}) {
+    if (![capacity, maxAgeMs, maxBytes].every(n => Number.isSafeInteger(n) && n > 0)) {
+      throw new RangeError('Invalid frame history limits');
+    }
     this.slots = new Array(capacity);
     this.maxAgeMs = maxAgeMs;
     this.maxBytes = maxBytes;
@@ -83,6 +104,7 @@ class FrameRing {
 
   append(frame, nowMs) {
     this.expire(nowMs);
+    if (!Number.isFinite(frame.timestampMs) || frame.timestampMs < this.at(this.size - 1)?.timestampMs) return false;
     const bytes = frame.jpeg.size + frame.gray.byteLength;
     if (bytes > this.maxBytes || nowMs - frame.timestampMs >= this.maxAgeMs) return false;
     while (this.size === this.slots.length || this.bytes + bytes > this.maxBytes) this.dropOldest();
@@ -90,6 +112,21 @@ class FrameRing {
     this.size++;
     this.bytes += bytes;
     return true;
+  }
+
+  // Closed interval. Never substitute a newer frame for missing history.
+  query({ startMs, endMs, count }, nowMs) {
+    if (![startMs, endMs, nowMs].every(Number.isFinite) || startMs > endMs ||
+        !Number.isInteger(count) || count < 1 || count > 8) throw new RangeError('Invalid frame query');
+    this.expire(nowMs); // a suspended timer must not extend access to stale images
+    const matches = [];
+    for (let i = 0; i < this.size; i++) {
+      const frame = this.at(i);
+      if (frame.timestampMs > endMs) break;
+      if (frame.timestampMs >= startMs) matches.push(frame);
+    }
+    return { startMs, endMs, oldestMs: this.at(0)?.timestampMs, newestMs: this.at(this.size - 1)?.timestampMs,
+      matched: matches.length, frames: uniformFrames(matches, count) };
   }
 }
 

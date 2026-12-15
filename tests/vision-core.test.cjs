@@ -63,3 +63,54 @@ test('payload cap evicts oldest first, oversized frames cannot evict good data, 
   assert.equal(ring.bytes, 0);
   assert.ok(ring.slots.every(f => !f));
 });
+
+const times = result => result.frames.map(f => f.timestampMs);
+
+test('uniform query uses capture times across wrap and skipped ticks, with inclusive bounds', () => {
+  const ring = new FrameRing({ capacity: 6 });
+  for (const t of [0, 100, 200, 400, 600, 2150, 3600, 4000]) ring.append(frame(t), t);
+  const query = (startMs, endMs, count) => ring.query({ startMs, endMs, count }, 4100);
+  const result = query(0, 4000, 3);
+  assert.deepEqual(times(result), [200, 2150, 4000]);
+  assert.equal(result.matched, 6);
+  assert.equal(result.oldestMs, 200);
+  assert.equal(result.newestMs, 4000);
+  assert.deepEqual(times(query(400, 2150, 8)), [400, 600, 2150]);
+  assert.deepEqual(times(query(400, 2150, 1)), [2150]);
+  assert.deepEqual(times(query(600, 600, 3)), [600]);
+  assert.deepEqual(times(query(601, 2149, 3)), []);
+  assert.deepEqual(times(query(0, 199, 3)), []);
+  assert.deepEqual(times(query(4001, 6000, 3)), []);
+  assert.deepEqual(times(query(200, 4000, 5)), [200, 600, 2150, 3600, 4000]);
+});
+
+test('query rechecks age before reading, even when the expiry timer has not fired', () => {
+  const ring = new FrameRing();
+  for (const t of [0, 200]) ring.append(frame(t), t);
+  const window = { startMs: 0, endMs: 200, count: 4 };
+  assert.deepEqual(times(ring.query(window, 30000)), [200]);
+  assert.deepEqual(times(ring.query(window, 30200)), []);
+  assert.equal(ring.bytes, 0);
+});
+
+test('the byte limit can shorten a requested 30 s window at 5 Hz', () => {
+  const ring = new FrameRing();
+  const jpeg = new Blob([new Uint8Array(100 * 1024)]);
+  for (let t = 0; t < 30000; t += 200) ring.append({ timestampMs: t, jpeg, gray: new Uint8Array(3072) }, t);
+  const result = ring.query({ startMs: 0, endMs: 30000, count: 2 }, 30000);
+  assert.equal(result.matched, 119);
+  assert.deepEqual(times(result), [6200, 29800]);
+  assert.equal(ring.bytes, 119 * 103 * 1024);
+});
+
+test('invalid limits, out-of-order frames and malformed requests cannot corrupt the timeline', () => {
+  assert.throws(() => new FrameRing({ capacity: 0 }), RangeError);
+  const ring = new FrameRing();
+  ring.append(frame(20), 20);
+  assert.equal(ring.append(frame(10), 30), false);
+  assert.equal(ring.append(frame(NaN), 30), false);
+  for (const invalid of [{ count: 0 }, { count: 9 }, { count: 1.5 }, { endMs: -1 }, { startMs: NaN }, { endMs: Infinity }]) {
+    assert.throws(() => ring.query({ startMs: 0, endMs: 30, count: 2, ...invalid }, 30), RangeError);
+  }
+  assert.equal(ring.size, 1);
+});
