@@ -6,6 +6,7 @@ Pass --channel chrome to use an installed Chrome instead. No server, keys or dev
 
 import argparse
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,7 +32,7 @@ navigator.mediaDevices.getUserMedia = async constraints => {
   let stream;
   if (constraints.video) {
     if (constraints.audio !== false) throw Error('unexpected audio request');
-    stream = await getMedia(constraints); // Chromium fake camera
+    stream = window.testCamera ? testCamera() : await getMedia(constraints); // canvas or Chromium fake camera
   } else {
     const ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
     window.mic = ctx.createConstantSource();
@@ -62,7 +63,10 @@ def check_retention(page):
     print(f"Retention - {ring}, all {page.evaluate('createdJPEGs')} JPEG URLs released")
 
 
-def check(page, retention):
+@contextmanager
+def call_page(browser):
+    """Isolate each call and reject unexpected traffic, including unsolicited images."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, service_workers="block")
     errors, chunks, controls = [], [], []
     responses = {"/api/health": {"ready": True, "voiceprint": "off"}, "/api/profiles": [], "/api/settings": {"ready": True, "steps": []}}
 
@@ -92,9 +96,21 @@ def check(page, retention):
     page.route("**/*", serve)
     page.route_web_socket("**/*", socket)
     page.add_init_script(DEVICES)
-    page.set_default_timeout(6000)
-    page.goto(ORIGIN + "/?lang=zh")
-    assert page.evaluate("tracks.length === 0")
+    page.set_default_timeout(10000)
+    try:
+        page.goto(ORIGIN + "/?lang=zh")
+        assert page.evaluate("tracks.length === 0")
+        yield page, chunks, controls
+        assert not errors, errors
+        assert set(chunks) == {6400}, set(chunks)
+        assert len(controls) == 1 and set(controls[0]) == {"type", "profile", "language"} and controls[0]["type"] == "start"
+        assert page.evaluate("tracks.every(t => t.readyState === 'ended') && !cameraPreview.srcObject && !jpegURLs.size")
+        assert not page.workers
+    finally:
+        page.close()
+
+
+def check(page, chunks, controls, retention):
     page.click("#cameraToggle")
     page.wait_for_function("Number(cameraFrames.textContent) >= 4")
     page.focus("#cameraHistory summary")
@@ -166,10 +182,58 @@ def check(page, retention):
     }""")
     page.click("#cameraToggle")
     page.wait_for_function("cameraHint.textContent.includes('权限') && !cameraPanel.hidden")
-    assert set(chunks) == {6400}
-    assert len(controls) == 1 and set(controls[0]) == {"type", "profile", "language"} and controls[0]["type"] == "start"
-    assert not errors, errors
-    print(f"PASS - {len(chunks)} PCM blocks, only the start control, no image uploads, URLs and tracks released")
+
+
+def review_cup(page, strategy):
+    page.select_option("#historyStrategy", strategy)
+    page.click("#historyShow")
+    page.wait_for_function("!historyShow.disabled && historyFrames.children.length > 0")
+    images = page.eval_on_selector_all("#historyFrames img", """async images => {
+        await Promise.all(images.map(i => i.decode()));
+        return images.map(i => [parseFloat(i.nextElementSibling.textContent), scene.hasCup(i), jpegURLs.has(i.src)]);
+    }""")
+    times = [t for t, _, _ in images]
+    assert times == sorted(times) and all(-3 <= t <= 1 and local for t, _, local in images), images
+    assert not page.evaluate("scene.hasCup(cameraPreview)")
+    return [visible for _, visible, _ in images]
+
+
+def check_cup(page, chunks, controls):
+    page.evaluate(Path(__file__).with_name("vision_cup.js").read_text(encoding="utf-8"))
+    page.click("#call")
+    page.wait_for_function("window.mic && mic.context.state === 'running'")
+    page.click("#cameraToggle")
+    page.wait_for_function("Number(cameraFrames.textContent) >= 12 && !scene.hasCup(cameraPreview)")
+    page.evaluate("scene.visible = true")
+    page.wait_for_function("scene.hasCup(cameraPreview)")
+    page.wait_for_timeout(450)
+    page.evaluate("mic.offset.value = 0.1")
+    page.wait_for_timeout(900)
+    stop = page.evaluate("() => { mic.offset.value = 0; return performance.timeOrigin + performance.now(); }")
+    page.wait_for_timeout(450)
+    page.evaluate("scene.visible = false")
+    page.wait_for_function("!scene.hasCup(cameraPreview)")
+    # Wait until a query anchored at 'now' would miss the cup completely.
+    page.wait_for_timeout(3500)
+    changes = page.workers[0].evaluate("""() => Array.from({ length: history.size }, (_, i) =>
+        history.at(i).metadata.motionScore).filter(x => x > 0.02).length""")
+    assert changes >= 2 and len(controls) == 1 and chunks, changes
+    page.click("#cameraHistory summary")
+    page.select_option("#historyAnchor", "user_speech_end")
+    page.fill("#historyFrom", "-3")
+    page.fill("#historyTo", "1")
+    page.fill("#historyCount", "4")
+    assert page.evaluate("!scene.queries.length && !createdJPEGs && !historyFrames.children.length")
+    keys = review_cup(page, "keyframes")
+    assert keys == [False, True], keys
+    uniform = review_cup(page, "uniform")
+    assert len(uniform) == 4 and not uniform[0] and any(uniform[1:3]) and not uniform[-1], uniform
+    first, second = page.evaluate("scene.queries")
+    assert first["strategy"] == "keyframes" and second == {**first, "strategy": "uniform"}, (first, second)
+    assert first["endMs"] - first["startMs"] == 4000 and abs(first["endMs"] - 1000 - stop) < 500, first
+    page.click("#call")
+    page.wait_for_function("tracks.every(t => t.readyState === 'ended') && !jpegURLs.size")
+    print(f"Cup - {changes} changes, 0 automatic queries, live empty, keyframes={keys}, uniform={uniform}")
 
 
 if __name__ == "__main__":
@@ -181,6 +245,10 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(channel=args.channel,
                                      args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         try:
-            check(browser.new_page(viewport={"width": 1440, "height": 900}), args.retention)
+            with call_page(browser) as (page, chunks, controls):
+                check_cup(page, chunks, controls)
+            with call_page(browser) as (page, chunks, controls):
+                check(page, chunks, controls, args.retention)
+            print(f"PASS - {len(chunks)} PCM blocks in the lifecycle test, only start controls, no uploads, URLs and tracks released")
         finally:
             browser.close()
