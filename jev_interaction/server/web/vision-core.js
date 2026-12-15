@@ -69,6 +69,48 @@ function uniformFrames(frames, count) {
   return result;
 }
 
+// A change peak often catches a moving hand. Prefer a clear view once it settles.
+function keyFrames(frames, count) {
+  const settled = [], scenes = [];
+  const sharper = (a, b) => a.metadata.sharpness > b.metadata.sharpness ? a : b;
+  let inScene = false;
+  for (let i = 1; i < frames.length; i++) {
+    const f = frames[i], delta = f.metadata.normalizedMotionScore;
+    // A long gap cannot establish stability, even if both endpoints look alike.
+    if (delta == null || delta > 0.02 || f.timestampMs - frames[i - 1].timestampMs > 600) {
+      inScene = false;
+      continue;
+    }
+    settled.push(f);
+    if (inScene) scenes[scenes.length - 1] = sharper(scenes[scenes.length - 1], f);
+    else scenes.push(f);
+    inScene = true;
+  }
+
+  const selected = [];
+  const distinct = (a, b) => a !== b && normalizedChange(a.gray, b.gray, a.metadata, b.metadata) >= 0.005;
+  // Cover separate scenes first, then small changes within a scene. For continuous
+  // movement use the whole window. Compare against at most eight chosen thumbnails.
+  for (const pool of settled.length ? [scenes, settled] : [frames]) {
+    if (selected.length === count) break;
+    let remaining = pool.filter(f => selected.every(s => distinct(f, s)));
+    while (remaining.length && selected.length < count) {
+      // Fill the largest uncovered time gap, even when periodic motion repeats.
+      let next = count === 1 ? remaining.reduce(sharper) : remaining[0];
+      let widest = -1;
+      if (selected.length) {
+        for (const f of remaining) {
+          const gap = Math.min(...selected.map(s => Math.abs(s.timestampMs - f.timestampMs)));
+          if (gap > widest) { widest = gap; next = f; }
+        }
+      }
+      selected.push(next);
+      if (selected.length < count) remaining = remaining.filter(f => distinct(f, next));
+    }
+  }
+  return selected.sort((a, b) => a.timestampMs - b.timestampMs);
+}
+
 // Oldest first. Byte budget covers both image payloads, excluding object overhead.
 class FrameRing {
   constructor({ capacity = 150, maxAgeMs = 30000, maxBytes = 12 * 1024 * 1024 } = {}) {
@@ -115,9 +157,11 @@ class FrameRing {
   }
 
   // Closed interval. Never substitute a newer frame for missing history.
-  query({ startMs, endMs, count }, nowMs) {
+  query({ startMs, endMs, count, strategy = 'uniform' }, nowMs) {
     if (![startMs, endMs, nowMs].every(Number.isFinite) || startMs > endMs ||
-        !Number.isInteger(count) || count < 1 || count > 8) throw new RangeError('Invalid frame query');
+        !Number.isInteger(count) || count < 1 || count > 8 || !['uniform', 'keyframes'].includes(strategy)) {
+      throw new RangeError('Invalid frame query');
+    }
     this.expire(nowMs); // a suspended timer must not extend access to stale images
     const matches = [];
     for (let i = 0; i < this.size; i++) {
@@ -125,8 +169,9 @@ class FrameRing {
       if (frame.timestampMs > endMs) break;
       if (frame.timestampMs >= startMs) matches.push(frame);
     }
+    const frames = strategy === 'keyframes' ? keyFrames(matches, count) : uniformFrames(matches, count);
     return { startMs, endMs, oldestMs: this.at(0)?.timestampMs, newestMs: this.at(this.size - 1)?.timestampMs,
-      matched: matches.length, frames: uniformFrames(matches, count) };
+      matched: matches.length, frames };
   }
 }
 
