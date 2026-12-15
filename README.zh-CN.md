@@ -100,7 +100,7 @@ await session.on_client({"type": "playback", "state": "idle"})
 pipx install "jev-interaction[server,local]"
 # Claude Code：        /plugin marketplace add native-bond-lab/Jev-Interaction
 #                      /plugin install interaction@jev-interaction      然后  /interaction:start
-# DeepSeek Harness：   dsh plugin --profile tui add <本仓库>/connectors/deepseek-harness      然后  /interaction
+# DeepSeek Harness：   dsh plugin --profile tui add dsh-jev-interaction      然后  /interaction
 ```
 
 它可以开一整天（0.5.0 里是 alpha）：你干活时它安静，你一开口它就醒。第一次通话它就认识主人的声音，之后越用越准，旁边同事说话既叫不醒它、它也不会接话（[docs/voiceprint.md](docs/voiceprint.md)，英文）；两次请求之间会话是空闲的，键盘还是你的。
@@ -230,7 +230,7 @@ policies:
   author  = {Yang, Hengjie and Wu, Zipeng},
   title   = {Jev-Interaction: full-duplex voice turn-taking as plain-language decisions},
   year    = {2026},
-  version = {0.5.0},
+  version = {0.5.1},
   url     = {https://github.com/native-bond-lab/Jev-Interaction},
   license = {Apache-2.0}
 }
@@ -244,7 +244,7 @@ policies:
 
 **规模化运行。** Native Bond Lab 是一个由消费级语音产品驱动的应用实验室。产品里的语音通话引擎面对真实用户、真实通话规模化运行，决策、题目、节奏和策略的设计都一样，每个时刻都由 Jev 判断。[docs/benchmarks.zh-CN.md](docs/benchmarks.zh-CN.md) 里所有的基准数字都是在那套引擎上测的。
 
-**本仓库：0.3，alpha。** 决策层是测过的部分。网页客户端只是最简单的示例实现；VAD、语音识别、大模型和声音都可以按[可替换的部件](#可替换的部件)里的接口换成你自己的。Jev 是托管 API（`JEV_API_KEY`）。
+**本仓库：0.3，alpha。** 决策层是测过的部分。网页客户端只是最简单的示例实现；VAD、语音识别、大模型和声音都可以按[可替换的部件](#可替换的部件)里的接口换成你自己的。Jev 是托管 API（`JUDGE_API_KEY`）。
 
 | | |
 |---|---|
