@@ -35,12 +35,26 @@ Queries expire old entries before matching the requested interval. An empty rang
 
 ## Verify
 
-Run `node --test tests/*.test.cjs` with Node 22 or later. For a browser check with intercepted network requests, synthetic microphone activity and a simulated camera, run the following from the repository root.
+Run `node --test tests/*.test.cjs` with Node 22 or later. For unattended browser checks, run the following from the repository root with Python 3.12. Synthetic media and intercepted HTTP and WebSocket traffic let the tests run without devices, a server, credentials or manual input.
 
 ```bash
-python -m pip install "playwright>=1.48"
-python -m playwright install chromium
-python scripts/check_vision.py --retention
+python -m pip install playwright==1.66.0
+python -m playwright install --only-shell chromium
+python scripts/check_vision.py --retention --audio --baseline-ref dev --report vision-audio.json
 ```
 
-With Chrome installed, skip the Chromium installation and run `python scripts/check_vision.py --channel chrome --retention`. Omit `--retention` for a shorter check that skips 24 repeated queries and the expiration wait. Real-device call latency, power usage and long-session memory still require separate measurement.
+Use a locally available revision such as `origin/dev` if you have no local `dev`. Omit `--baseline-ref` to use this checkout with the camera off. Omit `--report` for console output only. With Chrome installed, skip Chromium installation and add `--channel chrome` to the check. Linux hosts missing system libraries can add `--with-deps` to the browser installation command.
+
+| Command or option | What it verifies |
+| --- | --- |
+| `python scripts/check_vision.py` | A canvas camera shows a desk, a red cup during simulated speech, then the desk. After 3.5 seconds without the cup, the test checks for zero automatic queries. It reviews −3 to +1 seconds around estimated speech end and reads the cup region in the live preview and decoded JPEGs. The preview is empty, keyframes retain desk and cup, and uniform review shows a cup between two empty views. It also checks permission denial, cleanup and traffic. |
+| Add `--retention` | Alternate strategies over 24 reviews, wait a full cache lifetime and check eviction, expiry and JPEG URL release. |
+| Add `--audio` | Run two simultaneous calls. The control stays voice-only. The candidate spends 16 seconds each on voice alone, preview, reviews every 250 ms, the same reviews with 350 ms added to each encode, then recovery with the camera off. |
+
+### Reading the audio comparison
+
+Pairs are control / candidate. Frames and completed reviews refer to the candidate. The p95 column is the 95th percentile of intervals between PCM sends. The longest gap includes the edges of the measurement window. The test also checks 6,400-byte PCM blocks, non-silent input, actual review load, one frame in flight and reduced sampling during slow encoding.
+
+Initial failure criteria include candidate throughput over 10% below control, p95 over 120 ms above control, or a gap over one second on either page. An audio clock advancing less than 90% of elapsed time is flagged, and less than 50% fails the check. Both pages can slow down together and still pass the relative comparison. This measures browser send cadence. Real devices, networks, servers and end-to-end call latency need separate measurement.
+
+The [`vision-browser` job](../.github/workflows/tests.yml) runs all checks on PRs including drafts, and on pushes to `dev` and `main`. Its control loads the exact PR base commit or the pushed commit with the camera off. The run summary shows the table. The `vision-audio` artifact contains only aggregate JSON for seven days, with no pictures, audio or video. The job times out after ten minutes.

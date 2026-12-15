@@ -61,12 +61,28 @@ flowchart TD
 
 在仓库根目录用 Node 22 或更新版本运行 `node --test tests/*.test.cjs`。测试覆盖曝光变化、短暂展示、时间边界、缓存淘汰、锚点延迟、查询竞态和资源释放。
 
-可选的浏览器检查使用模拟摄像头、合成音量和拦截的网络请求。无需真实设备、服务端或密钥。
+### 无人值守的浏览器检查
+
+在仓库根目录用 Python 3.12 运行以下命令。测试使用模拟摄像头、合成麦克风电平和拦截的 HTTP、WebSocket。无需拿杯子、说话、授权设备、启动服务端或提供密钥。
 
 ```bash
-python -m pip install "playwright>=1.48"
-python -m playwright install chromium
-python scripts/check_vision.py --retention
+python -m pip install playwright==1.66.0
+python -m playwright install --only-shell chromium
+python scripts/check_vision.py --retention --audio --baseline-ref dev --report vision-audio.json
 ```
 
-若本机已安装 Chrome，可跳过安装 Chromium，改用 `python scripts/check_vision.py --channel chrome --retention`。去掉 `--retention` 可跳过 24 次重复回看和等待缓存过期的长测。测试验证浏览器行为，真实设备上的语音延迟、功耗和长时间内存使用仍需单独测量。
+基线需是本机已有的 Git 版本。若只有远端跟踪分支，改用 `--baseline-ref origin/dev`。省去该参数会用当前代码关闭摄像头作对照。省去 `--report` 只在终端显示结果。已安装 Chrome 时可以跳过安装 Chromium，在检查命令后加 `--channel chrome`。Linux 缺少系统库时，在安装浏览器的命令中加 `--with-deps`。
+
+| 运行方式 | 自动核对的行为 |
+| --- | --- |
+| `python scripts/check_vision.py` | 合成空桌、红杯、空桌，展示期间模拟发声。移走杯子 3.5 秒后检查自动查询数为零。按发声结束前 3 秒至后 1 秒回看，读取真实预览和已解码 JPEG 的杯身区域。预览为空桌，关键帧保留空桌和杯子，均匀取帧首尾为空桌且中间有杯子。还检查拒绝授权、挂断释放、通信内容等。 |
+| 加 `--retention` | 交替回看 24 次，等完整缓存周期，检查过期、淘汰与所有临时 JPEG 地址的释放。 |
+| 加 `--audio` | 同时开启两路模拟通话，对照页全程只开语音。实验页依次只开语音、开启预览、每 250 ms 回看、继续回看并让每次编码额外等待 350 ms、关摄像头。每段 16 秒。 |
+
+### 怎样解读语音对照表
+
+每列的两个数依次为对照页和实验页。帧数与回看完成数只列实验页。P95 表示约 95% 的相邻 PCM 发送间隔不超过这个值。最长停顿也检查窗口开头和结尾。脚本同时检查 6,400 字节的 PCM 块、非静音输入、实际回看负载、同一时刻最多一帧在处理和慢编码下的降采样。
+
+初始回归标准包括实验页块率比对照页低超过 10%、P95 高出超过 120 ms，或任一页停发超过 1 秒。音频时钟推进不足实际时间 90% 的窗口会单列提示，低于 50% 会失败。两边同时变慢仍可能通过相对比较。测试只测浏览器发送节奏，真实设备、网络、服务端与端到端通话延迟需另测。
+
+[CI 的 `vision-browser` 作业](../.github/workflows/tests.yml) 在 PR（含 Draft）和推送到 `dev`、`main` 时自动运行全套检查。PR 用目标分支的实际提交作对照，直接推送时用同一提交关闭摄像头。运行摘要显示表格，`vision-audio` 产物仅保留统计 JSON 7 天，无图片、音频或录像。整个作业上限 10 分钟。
