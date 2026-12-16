@@ -41,11 +41,23 @@ test('keyframes collapse exposure duplicates, while uniform keeps a time baselin
   assert.deepEqual(ids(get(4, 'keyframes', 200, 200)), [1]);
 });
 
+const detail = (x, y) => x < 6 && y < 6 ? 160 : background(x);
+
 test('a small change near the edge remains eligible within a stable scene', () => {
-  const detail = (x, y) => x < 6 && y < 6 ? 160 : background(x);
   const get = sequence([background, background, detail, detail]);
   assert.deepEqual(ids(get(4)), [1, 3]);
   assert.ok(get(4, 'uniform')[2].metadata.normalizedMotionScore < 0.02);
+});
+
+test('a sharp detail survives a window starting exactly at its only appearance', () => {
+  const get = sequence([background, detail, background, background]);
+  for (const start of [0, 200]) {
+    assert.deepEqual(ids(get(8, 'keyframes', start, 600)), [1, 3]);
+    assert.deepEqual(ids(get(1, 'keyframes', start, 600)), [1]);
+  }
+  assert.deepEqual(ids(get(8, 'keyframes', 201, 600)), [3]);
+  // When the leading view loses on sharpness, it can still fill a spare slot.
+  assert.deepEqual(ids(sequence([background, detail, detail])(8)), [0, 2]);
 });
 
 test('spare slots recover a sharp one-tick appearance without adding a blurred transition', () => {

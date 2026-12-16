@@ -71,7 +71,7 @@ function uniformFrames(frames, count) {
 
 // A change peak often catches a moving hand. Prefer a clear view once it settles.
 function keyFrames(frames, count) {
-  const settled = [], scenes = [], brief = [];
+  const settled = [], scenes = [], extras = [];
   const sharper = (a, b) => a.metadata.sharpness > b.metadata.sharpness ? a : b;
   // A long gap cannot establish stability, even if both endpoints look alike.
   const still = frames.map((f, i) => i > 0 && f.metadata.normalizedMotionScore != null &&
@@ -85,12 +85,18 @@ function keyFrames(frames, count) {
       // on a local sharpness peak, never on every frame of the transition.
       const detail = f.metadata.sharpness;
       if (!still[i + 1] && detail > 0 && detail >= (frames[i - 1]?.metadata.sharpness ?? 0) &&
-          detail >= (frames[i + 1]?.metadata.sharpness ?? 0)) brief.push(f);
+          detail >= (frames[i + 1]?.metadata.sharpness ?? 0)) extras.push(f);
       continue;
     }
     settled.push(f);
     if (inScene) scenes[scenes.length - 1] = sharper(scenes[scenes.length - 1], f);
-    else scenes.push(f);
+    else {
+      // still[i] describes a pair. Its left endpoint can be the only clear view
+      // in the query. Keep it eligible even if a later frame wins this scene.
+      const first = frames[i - 1];
+      scenes.push(sharper(first, f));
+      extras.push(first);
+    }
     inScene = true;
   }
 
@@ -98,7 +104,7 @@ function keyFrames(frames, count) {
   const distinct = (a, b) => a !== b && normalizedChange(a.gray, b.gray, a.metadata, b.metadata) >= 0.005;
   // Cover separate scenes first, then small changes within a scene. For continuous
   // movement use the whole window. Compare against at most eight chosen thumbnails.
-  for (const pool of settled.length ? [scenes, settled, brief] : [frames]) {
+  for (const pool of settled.length ? [scenes, settled, extras] : [frames]) {
     if (selected.length === count) break;
     let remaining = pool.filter(f => selected.every(s => distinct(f, s)));
     while (remaining.length && selected.length < count) {
