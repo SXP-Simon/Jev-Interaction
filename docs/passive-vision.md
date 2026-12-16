@@ -22,7 +22,7 @@ The camera and microphone meter use the same browser clock. Two consecutive bloc
 
 | Component | Responsibility |
 | --- | --- |
-| [Camera](../jev_interaction/server/web/camera.js) | Requests video separately. Tries every 200 ms and skips while a bitmap is being copied or encoded. A query response cannot release the sampling lock. |
+| [Camera](../jev_interaction/server/web/camera.js) | Requests video separately. Every 200 ms, waits for a new video presentation unless already waiting, copying or encoding. A query response cannot release the sampling lock. Browsers without frame callbacks fall back to playback counters or media time. These signals cannot detect a device resending frozen content as new frames. |
 | [Worker](../jev_interaction/server/web/vision-worker.js) | Pairs a JPEG fitting within 640 × 480 with a 64 × 48 grayscale thumbnail, frame ID, capture time, dimensions and metrics. Regular preview updates carry only statistics. |
 | [Frame ring](../jev_interaction/server/web/vision-core.js) | Keeps at most 150 frames, 30 seconds and 12 MiB of JPEG and grayscale payloads. At 100 KiB per JPEG plus 3 KiB per thumbnail, only 119 fit. At exactly 5 Hz the first and last are 23.6 seconds apart. Browser overhead is additional. |
 | [History panel](../jev_interaction/server/web/vision-history.js) | Displays selected JPEGs via temporary Blob URLs. Revokes them on expiry, eviction, form changes, collapse or shutdown. The app neither persists nor uploads pictures. |

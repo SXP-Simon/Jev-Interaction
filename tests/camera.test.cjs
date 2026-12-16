@@ -46,6 +46,73 @@ test('one frame in flight, mute skips sampling and unplug stops the camera', asy
   assert.equal(state.at(-1), 'failed');
 });
 
+test('stalled video waits for a presentation, resumes once and cancels across restarts', async () => {
+  const { camera, video, calls, ticks, track } = fixture();
+  const callbacks = new Map();
+  let id = 0;
+  video.requestVideoFrameCallback = cb => { callbacks.set(id, cb); return id++; };
+  video.cancelVideoFrameCallback = key => callbacks.delete(key);
+  const present = async () => {
+    assert.equal(callbacks.size, 1);
+    const [[key, cb]] = callbacks;
+    callbacks.delete(key);
+    await cb();
+  };
+  await camera.start();
+  const [tick] = ticks;
+  const done = () => camera.active.worker.onmessage({ data: { done: true } });
+  await present();
+  assert.equal(calls.length, 1);
+  tick(); // busy
+  assert.equal(callbacks.size, 0);
+  done();
+  for (let i = 0; i < 10; i++) tick();
+  assert.equal(calls.length, 1);
+  assert.equal(id, 2); // no callback queue during the stall
+  await present();
+  assert.equal(calls.length, 2);
+  done();
+  tick();
+  track.muted = true;
+  await present();
+  assert.equal(calls.length, 2);
+  track.muted = false;
+  tick();
+  const [late] = callbacks.values();
+  camera.stop();
+  assert.equal(callbacks.size, 0);
+  await camera.start();
+  await late();
+  assert.equal(calls.length, 2);
+  await present();
+  assert.equal(calls.length, 3);
+  camera.stop();
+});
+
+test('without video callbacks, skip unchanged playback counters or a stalled media clock', async () => {
+  for (const counters of [true, false]) {
+    const { camera, video, calls, ticks } = fixture();
+    video.currentTime = 1;
+    const stats = { totalVideoFrames: 3, droppedVideoFrames: 0 };
+    if (counters) video.getVideoPlaybackQuality = () => stats;
+    await camera.start();
+    const [tick] = ticks;
+    camera.active.worker.onmessage({ data: { done: true } });
+    if (counters) {
+      video.currentTime++;
+      stats.totalVideoFrames++;
+      stats.droppedVideoFrames++;
+    }
+    await tick();
+    assert.equal(calls.length, 1);
+    stats.totalVideoFrames++;
+    video.currentTime++;
+    await tick();
+    assert.equal(calls.length, 2);
+    camera.stop();
+  }
+});
+
 test('permission granted after cancellation releases the late stream', async () => {
   const { camera, track, video, state } = fixture();
   const pending = camera.start();

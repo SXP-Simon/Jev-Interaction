@@ -61,8 +61,32 @@ window.JevCamera = class {
           bitmap?.close();
         }
       };
-      run.timer = setInterval(sample, 200);
-      sample();
+      // A live track can keep showing its last image indefinitely. Reserve at
+      // most one callback across ticks and recheck the run when it fires.
+      const tick = () => {
+        if (this.active !== run || run.busy || track.muted || run.frameCallback != null) return;
+        if (this.video.requestVideoFrameCallback) {
+          run.frameCallback = this.video.requestVideoFrameCallback(() => {
+            run.frameCallback = null;
+            return sample();
+          });
+          return;
+        }
+        // Older browsers may expose only a media clock on camera streams.
+        if (this.video.readyState < 2) return;
+        const quality = this.video.getVideoPlaybackQuality?.();
+        if (quality?.totalVideoFrames > 0) {
+          const presented = quality.totalVideoFrames - quality.droppedVideoFrames;
+          if (presented === run.presented) return;
+          run.presented = presented;
+        } else {
+          if (run.mediaTime != null && run.mediaTime === this.video.currentTime) return;
+          run.mediaTime = this.video.currentTime;
+        }
+        return sample();
+      };
+      run.timer = setInterval(tick, 200);
+      tick();
     } catch (error) {
       if (this.active === run) this.stop(error.name === 'NotAllowedError' ? 'denied' : 'failed');
     }
@@ -129,6 +153,7 @@ window.JevCamera = class {
     if (!run) return;
     this.active = null;
     clearInterval(run.timer);
+    if (run.frameCallback != null) this.video.cancelVideoFrameCallback?.(run.frameCallback);
     run.pending?.reject(new Error('closed'));
     run.worker?.terminate(); // discard the entire ring and any in-flight encoding
     run.stream?.getTracks().forEach(track => { track.onended = null; track.stop(); });
