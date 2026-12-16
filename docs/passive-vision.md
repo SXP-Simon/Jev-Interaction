@@ -29,6 +29,8 @@ The camera and microphone meter use the same browser clock. Two consecutive bloc
 
 Queries expire old entries before matching the requested interval. An empty range stays empty. Choose a limit of 1–8 frames.
 
+“Partial range” means the first or last matching sample is more than 200 ms from its requested boundary, or two consecutive samples are more than 600 ms apart. The Worker checks all matches before selection. Seeing only one keyframe from a continuous, static view is normal. Shorter gaps can still hide an event.
+
 - **Uniform** spaces targets by capture time and permits similar views. A single result is the latest matching frame.
 - **Keyframes** prioritizes clear views from settled stretches. Two samples are considered settled when at most 600 ms apart with at most 2% adjusted change. Thumbnail Laplacian variance ranks local detail. Spare slots can capture short, sharp appearances. Continuous motion allows candidates from the whole interval.
 - Raw change counts pixels whose grayscale difference exceeds 28. Adjusted change uses the same threshold after subtracting each image's mean and multiplying by `40 / max(8, standard deviation)`. The keyframe selector skips views with under 0.5% adjusted difference from a chosen frame and favors uncovered time gaps. It returns chronological results and can return fewer than requested. These are heuristics. Similar grayscale values, small objects and events between samples can hide relevant changes.

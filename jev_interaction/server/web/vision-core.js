@@ -69,13 +69,29 @@ function uniformFrames(frames, count) {
   return result;
 }
 
+const SAMPLE_MS = 200;
+const MAX_GAP_MS = 3 * SAMPLE_MS;
+
+// Measure the original matches. Selection can intentionally leave wide gaps.
+function coverageOf(matches, startMs, endMs) {
+  if (!matches.length) return null;
+  const startGapMs = matches[0].timestampMs - startMs;
+  const endGapMs = endMs - matches[matches.length - 1].timestampMs;
+  let maxGapMs = 0;
+  for (let i = 1; i < matches.length; i++) {
+    maxGapMs = Math.max(maxGapMs, matches[i].timestampMs - matches[i - 1].timestampMs);
+  }
+  return { startGapMs, endGapMs, maxGapMs,
+    partial: startGapMs > SAMPLE_MS || endGapMs > SAMPLE_MS || maxGapMs > MAX_GAP_MS };
+}
+
 // A change peak often catches a moving hand. Prefer a clear view once it settles.
 function keyFrames(frames, count) {
   const settled = [], scenes = [], extras = [];
   const sharper = (a, b) => a.metadata.sharpness > b.metadata.sharpness ? a : b;
   // A long gap cannot establish stability, even if both endpoints look alike.
   const still = frames.map((f, i) => i > 0 && f.metadata.normalizedMotionScore != null &&
-    f.metadata.normalizedMotionScore <= 0.02 && f.timestampMs - frames[i - 1].timestampMs <= 600);
+    f.metadata.normalizedMotionScore <= 0.02 && f.timestampMs - frames[i - 1].timestampMs <= MAX_GAP_MS);
   let inScene = false;
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
@@ -182,9 +198,10 @@ class FrameRing {
       if (frame.timestampMs > endMs) break;
       if (frame.timestampMs >= startMs) matches.push(frame);
     }
+    const coverage = coverageOf(matches, startMs, endMs);
     const frames = strategy === 'keyframes' ? keyFrames(matches, count) : uniformFrames(matches, count);
     return { startMs, endMs, oldestMs: this.at(0)?.timestampMs, newestMs: this.at(this.size - 1)?.timestampMs,
-      matched: matches.length, frames };
+      matched: matches.length, coverage, frames };
   }
 }
 

@@ -84,6 +84,31 @@ test('uniform query uses capture times across wrap and skipped ticks, with inclu
   assert.deepEqual(times(query(200, 4000, 5)), [200, 600, 2150, 3600, 4000]);
 });
 
+test('coverage uses hits inside the requested interval, including both edges and gaps', () => {
+  function coverage(times, count = 4) {
+    const ring = new FrameRing();
+    for (const t of times) ring.append(frame(t), t);
+    return ring.query({ startMs: 5000, endMs: 9000, count }, 9200).coverage;
+  }
+  assert.deepEqual(coverage([4800, 8400, 8600, 8800, 9000]), {
+    startGapMs: 3400, endGapMs: 0, maxGapMs: 200, partial: true,
+  });
+  assert.deepEqual(coverage([5000, 5200, 8800, 9000]), {
+    startGapMs: 0, endGapMs: 0, maxGapMs: 3600, partial: true,
+  });
+  assert.deepEqual(coverage([5000, 9200]), {
+    startGapMs: 0, endGapMs: 4000, maxGapMs: 0, partial: true,
+  });
+  assert.equal(coverage([4800, 9200]), null);
+  const dense = Array.from({ length: 21 }, (_, i) => 5000 + i * 200);
+  assert.equal(coverage(dense, 1).partial, false);
+  const sparse = [5200, 5800, 6400, 7000, 7600, 8200, 8800];
+  assert.equal(coverage(sparse).partial, false);
+  assert.equal(coverage([5201, ...sparse.slice(1)]).partial, true);
+  assert.equal(coverage([...sparse.slice(0, -1), 8799]).partial, true);
+  assert.equal(coverage([5200, 5801, ...sparse.slice(2)]).partial, true);
+});
+
 test('query rechecks age before reading, even when the expiry timer has not fired', () => {
   const ring = new FrameRing();
   for (const t of [0, 200]) ring.append(frame(t), t);

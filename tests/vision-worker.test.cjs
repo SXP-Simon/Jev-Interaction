@@ -57,6 +57,25 @@ test('worker pairs JPEG and gray samples, reports stats only and expires frames 
   assert.equal(messages.at(-1).motionScore, null);
 });
 
+test('keyframe deduplication preserves coverage from all worker samples', async () => {
+  const { send, advance, query, messages } = fixture();
+  const options = { startMs: 1000, endMs: 2000, count: 4, strategy: 'keyframes' };
+  for (let i = 0; i < 6; i++) {
+    if (i) advance(200);
+    await send(100);
+  }
+  await query(1, options);
+  const first = messages.at(-1).result;
+  assert.equal(first.frames.length, 1);
+  assert.equal(first.coverage.partial, false);
+  advance(1000);
+  await send(100);
+  await query(2, { ...options, endMs: 3000 });
+  const second = messages.at(-1).result;
+  assert.equal(second.coverage.partial, true);
+  assert.equal(second.coverage.maxGapMs, 1000);
+});
+
 test('only requested JPEGs are returned, with deadlines and no raw gray arrays', async () => {
   const { send, query, messages, advance } = fixture();
   for (const v of [0, 100, 200]) { await send(v); advance(200); }

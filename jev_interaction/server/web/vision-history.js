@@ -65,8 +65,7 @@ window.JevVisionHistory = class {
           count: $('historyCount').valueAsNumber, strategy: $('historyStrategy').value });
         if (version !== request || !panel.open) return;
         matched = result.matched;
-        // Allow one sampling tick between the request boundary and the nearest frame.
-        partial = result.oldestMs - result.startMs > 200 || result.endMs - result.newestMs > 200;
+        partial = result.coverage?.partial ?? false;
         message = matched ? 'history_found' : 'history_empty';
         for (const { frameId, jpeg, timestampMs, expiresAtMs } of result.frames) {
           if (expiresAtMs <= camera.now() || frameId < oldest) continue;
