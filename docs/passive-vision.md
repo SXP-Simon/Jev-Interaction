@@ -53,6 +53,8 @@ Use a locally available revision such as `origin/dev` if you have no local `dev`
 | Add `--retention` | Alternate strategies over 24 reviews, wait a full cache lifetime and check eviction, expiry and JPEG URL release. |
 | Add `--audio` | Run two simultaneous calls. The control stays voice-only. The candidate spends 16 seconds each on voice alone, preview, reviews every 250 ms, the same reviews with 350 ms added to each encode, then recovery with the camera off. |
 
+The default check also stops the canvas camera without muting its track. The cached frame ID and timestamp must stay fixed for two seconds. Repainting the same desk must resume sampling, and a review spanning the pause must show “Partial range”.
+
 ### Reading the audio comparison
 
 Pairs are control / candidate. Frames and completed reviews refer to the candidate. The p95 column is the 95th percentile of intervals between PCM sends. The longest gap includes the edges of the measurement window. The test also checks 6,400-byte PCM blocks, non-silent input, actual review load, one frame in flight and reduced sampling during slow encoding.

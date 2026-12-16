@@ -41,14 +41,14 @@
     if (message.type === 'query') queries.push(message.query);
     return post.call(this, message, ...rest);
   };
-  window.scene = { visible: false, hasCup, queries };
+  window.scene = { visible: false, paused: false, hasCup, queries };
   window.testCamera = () => {
     paint(false);
     const stream = table.captureStream(20);
     const track = stream.getVideoTracks()[0];
     const timer = setInterval(() => {
       if (track.readyState === 'ended') clearInterval(timer);
-      else paint(scene.visible);
+      else if (!scene.paused) paint(scene.visible);
     }, 50);
     return stream;
   };

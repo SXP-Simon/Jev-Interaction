@@ -206,6 +206,37 @@ def review_cup(page, strategy):
     return [visible for _, visible, _ in images]
 
 
+def check_stall(page):
+    # Stop painting without muting the track. Allow the last presentation and JPEG to finish.
+    page.evaluate("scene.paused = true")
+    page.wait_for_timeout(500)
+    worker = page.workers[0]
+    latest = """() => {
+        const f = history.at(history.size - 1);
+        return [f.frameId, f.timestampMs];
+    }"""
+    before = worker.evaluate(latest)
+    page.wait_for_timeout(2000)
+    after = worker.evaluate(latest)
+    assert page.evaluate("cameraPreview.readyState >= 2 && !cameraPreview.srcObject.getVideoTracks()[0].muted")
+    assert before == after, (before, after)
+
+    # Repaint the same empty desk. Fresh presentations must count even with identical pixels.
+    count = page.evaluate("Number(cameraFrames.textContent)")
+    page.evaluate("scene.paused = false")
+    page.wait_for_function(f"Number(cameraFrames.textContent) >= {count + 4}")
+    page.select_option("#historyAnchor", "now")
+    page.fill("#historyFrom", "-6")
+    page.fill("#historyTo", "0")
+    page.select_option("#historyStrategy", "keyframes")
+    page.click("#historyShow")
+    page.wait_for_function("!historyShow.disabled && historyStatus.textContent.includes('部分时段')")
+    # Verify the gap is internal to the query, not a missing left or right edge.
+    start, end = page.evaluate("() => { const q = scene.queries.at(-1); return [q.startMs, q.endMs]; }")
+    assert start < before[1] and after[1] + 2000 < end, (start, before, end)
+    print(f"Stall - frame {before[0]} unchanged for 2 s, sampling resumed, partial history reported")
+
+
 def check_cup(page, chunks, controls):
     page.evaluate(Path(__file__).with_name("vision_cup.js").read_text(encoding="utf-8"))
     page.click("#call")
@@ -239,6 +270,7 @@ def check_cup(page, chunks, controls):
     first, second = page.evaluate("scene.queries")
     assert first["strategy"] == "keyframes" and second == {**first, "strategy": "uniform"}, (first, second)
     assert first["endMs"] - first["startMs"] == 4000 and abs(first["endMs"] - 1000 - stop) < 500, first
+    check_stall(page)
     page.click("#call")
     page.wait_for_function("tracks.every(t => t.readyState === 'ended') && !jpegURLs.size")
     print(f"Cup - {changes} changes, 0 automatic queries, live empty, keyframes={keys}, uniform={uniform}")
