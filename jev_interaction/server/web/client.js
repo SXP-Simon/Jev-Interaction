@@ -10,6 +10,23 @@
   // ---------- words ----------
   const I18N = {
     en: {
+      camera: 'Camera', camera_live: 'Local preview', camera_starting: 'Opening camera…',
+      camera_off: 'Turn off', camera_cancel: 'Cancel', camera_buffer: 'Frames', camera_motion: 'Change',
+      camera_span: 'Span', camera_adjusted: 'Adjusted',
+      history_title: 'Local history', history_anchor: 'Reference', history_now: 'Now',
+      history_start: 'Speech start (est.)', history_end: 'Speech end (est.)',
+      history_from: 'From (s)', history_to: 'To (s)', history_limit: 'Max frames',
+      history_hint: 'Negative values go back in time. Only cached frames are available.',
+      history_strategy: 'Sampling', history_keys: 'Keyframes', history_uniform: 'Uniform', history_show: 'Review',
+      history_found: '{n} matched · {k} shown', history_expired: 'These frames have expired.',
+      history_partial: 'Partial range',
+      history_empty: 'No cached frames in this interval.', history_invalid: 'Start must be at or before the end.',
+      history_speech: 'Speak during a call and pause briefly. Speech times are estimated from microphone volume.',
+      history_failed: 'Could not load these frames. Try again.', history_frame: 'Frame',
+      camera_hint: 'Up to 30 seconds in memory on this device. Turning off clears the buffer.',
+      camera_error: 'Camera unavailable', camera_denied: 'Allow camera access in your browser and try again.',
+      camera_failed: 'Check your camera and try again. Voice still works.',
+      camera_unsupported: 'Use a recent browser on localhost or HTTPS with worker canvas support.',
       tagline: 'End-to-end interactive instinct, from a cascade you can read.',
       sub: 'Full-duplex voice where every interaction moment is a decision you can see.',
       picker_label: 'Who do you want to call?', lang_label: 'Language', close: 'Close',
@@ -42,6 +59,23 @@
       voice_deleted: 'Call ended. Your voice sample has been deleted.', voice_ready: 'knows your voice', voice_skipped: 'voiceprint not ready: learns your voice as you talk',
     },
     zh: {
+      camera: '摄像头', camera_live: '本地预览', camera_starting: '正在打开摄像头…',
+      camera_off: '关闭', camera_cancel: '取消', camera_buffer: '缓存帧数', camera_motion: '帧差',
+      camera_span: '跨度', camera_adjusted: '校正后',
+      history_title: '本地回看', history_anchor: '参考时刻', history_now: '现在',
+      history_start: '最近发声开始（估计）', history_end: '最近发声结束（估计）',
+      history_from: '起点（秒）', history_to: '终点（秒）', history_limit: '最多帧数',
+      history_hint: '负数表示参考时刻之前，正数表示之后。只显示已缓存的画面。',
+      history_strategy: '取帧方式', history_keys: '关键帧', history_uniform: '均匀取帧', history_show: '查看画面',
+      history_found: '命中 {n} 帧 · 显示 {k} 帧', history_expired: '这组画面已过期。',
+      history_partial: '仅覆盖部分时段',
+      history_empty: '这段时间没有缓存画面。', history_invalid: '起点不能晚于终点。',
+      history_speech: '请在通话中说话并短暂停顿。发声时间由麦克风音量估计。',
+      history_failed: '读取画面失败，请重试。', history_frame: '画面',
+      camera_hint: '画面只在本机内存保留最多 30 秒，关闭即清空。',
+      camera_error: '摄像头不可用', camera_denied: '请在浏览器中允许摄像头权限后重试。',
+      camera_failed: '请检查摄像头后重试。语音仍可使用。',
+      camera_unsupported: '请使用支持后台画布的新版浏览器，通过 localhost 或 HTTPS 打开。',
       tagline: '端到端的交互直觉，来自一条读得懂的级联。',
       sub: '全双工语音：每一个交互瞬间，都是一次看得见的决策。',
       picker_label: '想和谁通话？', lang_label: '语言', close: '关闭',
@@ -92,6 +126,40 @@
       tagline: 'All four paces, every decision open', tagline_zh: '四种节奏，所有决策都放开' },
   ];
   let profiles = FALLBACK_PROFILES, selected = null, health = null, funOpen = false;
+
+  // ---------- local camera (opt-in, also usable before a call) ----------
+  let cameraState = 'off';
+  const percent = value => value == null ? '—' : (100 * value).toFixed(1) + '%';
+  const camera = new window.JevCamera($('cameraPreview'), (state, stats) => {
+    if (cameraState !== state) {
+      cameraState = state;
+      paintCamera();
+    }
+    $('cameraFrames').textContent = stats ? String(stats.count) : '';
+    $('cameraSpan').textContent = stats?.count ? ((stats.timestampMs - stats.oldestMs) / 1000).toFixed(1) + ' s' : '—';
+    $('cameraMotion').textContent = percent(stats?.motionScore);
+    $('cameraAdjusted').textContent = percent(stats?.normalizedMotionScore);
+    cameraHistory.update(stats);
+  });
+  const cameraHistory = new window.JevVisionHistory(camera, t);
+  function paintCamera() {
+    const live = cameraState === 'live', starting = cameraState === 'starting';
+    $('cameraToggle').setAttribute('aria-pressed', String(live || starting));
+    $('cameraToggle').title = t(live ? 'camera_off' : starting ? 'camera_cancel' : 'camera');
+    $('cameraPanel').hidden = cameraState === 'off';
+    $('cameraPreview').hidden = $('cameraStats').hidden = $('cameraHistory').hidden = !live;
+    $('cameraStatus').textContent = t(live ? 'camera_live' : starting ? 'camera_starting' : 'camera_error');
+    $('cameraStop').textContent = t(live ? 'camera_off' : starting ? 'camera_cancel' : 'close');
+    $('cameraHint').textContent = t(live || starting || cameraState === 'off' ? 'camera_hint' : 'camera_' + cameraState);
+  }
+  $('cameraToggle').onclick = () => camera.active ? camera.stop() : camera.start();
+  $('cameraStop').onclick = () => {
+    camera.stop();
+    $('cameraPanel').hidden = true;
+    cameraState = 'off';
+    $('cameraToggle').focus();
+  };
+  window.addEventListener('pagehide', () => camera.stop());
 
   // ---------- call state ----------
   const island = new window.JevIsland($('island'));
@@ -244,7 +312,7 @@
       case 'wake': note({ tone: 'go', kind: 'sleep', label: 'awake', detail: m.why }); break;
       case 'voiceprint': note({ tone: 'info', kind: 'voice', label: t(m.state === 'enrolled' ? 'voice_ready' : 'voice_skipped') }); break;
       case 'busy': showNotice(m.text, true); break;
-      case 'queue': waiting = { ahead: m.ahead, wait_s: m.wait_s }; break;       // every line is taken: the server holds this caller in line
+      case 'queue': waiting = { ahead: m.ahead, wait_s: m.wait_s }; camera.resetSpeech(); break;
       case 'ready': waiting = null; callStart = performance.now(); break;      // a line is free: the call starts now
       case 'error':
         if (m.what === 'settings') window.JevSettings.open();          // at the first step that is not ready
@@ -448,6 +516,9 @@
       const x = e.inputBuffer.getChannelData(0);
       let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
       micLevel = Math.min(1, Math.sqrt(sum / x.length) * 7);
+      if (sock && sock === ws && sock.readyState === 1 && !waiting && !enroll) {
+        camera.observeAudio(micLevel, e.inputBuffer.duration * 1000);
+      }
       for (let i = 0; i < x.length; i += ratio) buf.push(Math.max(-1, Math.min(1, x[Math.floor(i)])));
       while (buf.length >= 3200) {                              // 200 ms at 16 kHz
         const frame = new Int16Array(buf.splice(0, 3200).map((v) => v * 32767));
@@ -528,6 +599,7 @@
 
   function endCall() {
     if (phase !== 'call') return;
+    camera.stop();
     stopAll(); if (listening) listening.pause();
     const sock = ws; ws = null; if (sock) { try { sock.close(); } catch (e) { /* already closed */ } }
     if (proc) { proc.onaudioprocess = null; proc.disconnect(); proc = null; }
@@ -624,7 +696,7 @@
     document.querySelectorAll('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === l)));
     $('callLabel').textContent = t(phase === 'call' ? 'hang_up' : 'call'); $('call').title = $('callLabel').textContent;
     $('statusText').textContent = t('st_' + (shownState || 'idle'));
-    renderCards(); paintSetup(); window.JevSettings.relabel();
+    renderCards(); paintSetup(); paintCamera(); cameraHistory.relabel(); window.JevSettings.relabel();
   }
 
   // ---------- wiring ----------
@@ -636,6 +708,7 @@
   $('logClose').onclick = () => drawer(false);
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if ($('cameraHistory').contains(e.target)) return;   // space toggles the summary, never the call
     if (window.JevSettings.isOpen() || window.JevPersonas.isOpen()) return;   // the setup flow and the editor have their own keys
     const tag = (e.target.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (e.code === 'Space' && !typing && tag !== 'a' && (tag !== 'button' || e.target.classList.contains('card'))) { e.preventDefault(); $('call').click(); }
