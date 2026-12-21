@@ -17,7 +17,8 @@ root = pathlib.Path(jev_interaction.__file__).resolve().parent
 assert "site-packages" in str(root), f"checking the source tree, not an install: {root}"
 assert jev_interaction.__version__ == version, (jev_interaction.__version__, version)
 for rel in ("prompts/system.md", "prompts/speech/audio_tags.md", "prompts/speech/plain.md", "server/web/index.html",
-            "server/web/client.js", "py.typed"):
+            "server/web/client.js", "server/web/camera.js", "server/web/vision-core.js", "server/web/vision-worker.js",
+            "server/web/vision-history.js", "py.typed"):
     assert (root / rel).is_file(), f"missing from the install: {rel}"
 assert registry.speech_prompt("elevenlabs") and registry.speech_prompt("dashscope"), "speech prompts unreadable"
 found = sorted(p.stem for p in (root / "profiles").glob("*.yaml"))

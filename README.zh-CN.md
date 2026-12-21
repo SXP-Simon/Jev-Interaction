@@ -209,6 +209,7 @@ policies:
 | | |
 |---|---|
 | [docs/setup.zh-CN.md](docs/setup.zh-CN.md) | 每个节点和可选的服务商、推荐配置（海外／中国大陆）、预设、Hugging Face Space |
+| [本地视觉回看](docs/passive-vision.zh-CN.md) | 在浏览器中按时间或最近发声时刻回看摄像头画面，比较均匀采样与关键帧。图片只留在本机 |
 | [docs/policy.zh-CN.md](docs/policy.zh-CN.md) | 通话策略全文：时刻、题目、节奏、人设 |
 | [docs/benchmarks.zh-CN.md](docs/benchmarks.zh-CN.md) | 全部基准表格、图和逐条原因；测过的旋钮 |
 | [docs/extending.zh-CN.md](docs/extending.zh-CN.md) | 新增一个决策；代码目录 |

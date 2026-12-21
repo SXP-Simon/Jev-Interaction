@@ -75,6 +75,60 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .ghost:hover { background: var(--glass-2); color: var(--ink); }
 .ghost .count { font: 11px var(--mono); padding: 0 6px; border-radius: 999px; background: var(--glass-2); color: var(--ink); }
 
+/* ---------- local camera ---------- */
+#cameraToggle[aria-pressed="true"] { color: var(--go); border-color: var(--go); }
+#cameraPanel {
+  position: fixed; left: 22px; top: 78px; z-index: 12; width: 252px; padding: 14px;
+  border-radius: 18px; background: #10131bf5; border: 1px solid var(--line); box-shadow: 0 14px 48px #0004;
+  max-height: calc(100dvh - 90px); overflow: auto; font-size: 13px;
+}
+.camera-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#cameraToggle[aria-pressed="true"] svg { fill: #7be0b022; }
+#cameraPreview { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #080a10; border-radius: 10px; margin: 12px 0; }
+.camera-stats { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 5px 6px; align-items: center; color: var(--ink-2); }
+.camera-stats b { color: var(--go); font: 13px var(--mono); }
+#cameraPanel p { font-size: 12px; margin: 8px 0 0; color: var(--ink-2); }
+#cameraHistory { clear: both; padding-top: 10px; }
+#cameraHistory summary { border-top: 1px solid var(--line); padding: 10px 0 0; color: var(--accent); cursor: pointer; }
+#historyForm { margin-top: 10px; color: var(--ink-2); font-size: 12px; }
+.history-range, .history-actions, .history-anchor { display: grid; align-items: center; gap: 8px; margin-top: 8px; }
+.history-anchor { grid-template-columns: auto 1fr; }
+.history-range { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.history-actions { grid-template-columns: 1fr 1fr; }
+#historyForm input, #historyForm select, #historyShow {
+  width: 100%; min-width: 0; padding: 6px 7px; border-radius: 8px; font: 13px var(--font);
+  border: 1px solid var(--line); background: var(--glass); color: var(--ink); min-height: 34px;
+}
+#historyForm input { margin-top: 3px; font-family: var(--mono); }
+#historyForm option { background: #11131a; }
+#historyShow { background: var(--go); color: var(--bg); font-weight: 600; }
+#historyShow:disabled { opacity: .5; }
+#historyStatus:empty { display: none; }
+#historyFrames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#historyFrames:not(:empty) { margin-top: 8px; }
+#historyFrames figure { margin: 0; }
+#historyFrames img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: contain; background: #080a10; border-radius: 8px; }
+#historyFrames figcaption { margin-top: 4px; color: var(--ink-2); font: 12px var(--mono); text-align: center; }
+@media (min-width: 1100px) {
+  body:has(#cameraPanel:not([hidden])) .main { padding-left: clamp(16px, 1460px - 100vw, 336px); }
+  body.drawer-open:has(#cameraPanel:not([hidden])) .main { padding-left: 336px; }
+  #cameraPanel:has(#cameraHistory[open]) { width: 294px; }
+  #cameraPanel:has(#cameraHistory[open]) #cameraPreview { max-height: 146px; }
+}
+@media (max-width: 1099px) {
+  body:has(#cameraPanel:not([hidden])) { height: auto; grid-template-rows: auto auto 1fr auto; }
+  #cameraPanel { position: static; margin: 0 auto 10px; width: min(350px, calc(100vw - 24px)); padding: 10px; max-height: none; }
+  #cameraPreview { width: 112px; float: left; margin: 8px 12px 0 0; }
+  .camera-stats { margin-top: 10px; gap: 4px; font-size: 12px; }
+  .camera-stats b { font-size: 12px; }
+  #historyFrames { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 30%; overflow-x: auto; }
+}
+@media (max-width: 370px) { #cameraPreview { width: 88px; } }
+@media (max-width: 400px) {
+  .top .ghost { padding-inline: 8px; }
+  .top .seg.lang .seg-btn { padding-inline: 8px; }
+}
+
 /* ---------- main column ---------- */
 .main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 16px 8px; min-width: 0; }
 .hero { text-align: center; max-width: 720px; }
