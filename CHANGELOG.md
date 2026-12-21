@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Opt-in call vision & idle character actions (`docs/vision.md`).** Ported the SensOn FreeChat video-call vision
+  pipeline into `jev_interaction/vision/`, `adapters/vision.py`, `Session`, `decisions/turn.py`, `decisions/quiet.py`,
+  the FastAPI server, and the browser client:
+  - Bounded RAM-only rolling frame buffer (~5 FPS, 8 s / 42 JPEG frames, 1.5 s stall / camera-off / hangup wipe,
+    80x45 grayscale change pre-filter with scene revision tracking).
+  - Stateless `OpenAIVisionObserver` with exposure-compensated local motion filtering, optional MediaPipe Pose Lite
+    CPU presence/pose checks, structured JSON output (`observed` / `ignored` / `unclear`, `needs_detail`), and
+    optional Bearer-authenticated `POST /api/call/vision`.
+  - 60 s / 12-item text-only camera timeline with commit-time observation reuse checks (<4 s, same epoch & revision),
+    Jev visual attention/strategy/floor/focus/camera-opened decisions, bounded 3-frame `needs_detail` refocus (20 s
+    cooldown), and one-turn ephemeral JSON camera context never written into `Ledger.turns`.
+  - Local-PCM idle `CharacterAction` micro-actions (710 ms breathy whistle served as WAV over `/tts/{id}` with zero
+    TTS calls, receipt-matched `playing`/`interrupted`/`completed` lifecycle, `stop_action` on user speech, 15 s TTL).
+  - Opt-in browser camera toggle (`server/web/camera.js`) shown only when `camera_available` is true, and the
+    consent-gated offline sample builder (`tools/call_vision_sample.py`).
+
 ## 0.5.2 — 2026-12-15 (alpha)
 
 - **A skills-only plugin for Claude Code, `jev-voice`.** Claude's plugin directory takes an MCP server and hooks from
