@@ -18,7 +18,7 @@ assert "site-packages" in str(root), f"checking the source tree, not an install:
 assert jev_interaction.__version__ == version, (jev_interaction.__version__, version)
 for rel in ("prompts/system.md", "prompts/speech/audio_tags.md", "prompts/speech/plain.md",
             "prompts/vision/vision.md", "prompts/vision/camera.md", "prompts/vision/attention.md",
-            "server/web/index.html", "server/web/client.js", "py.typed"):
+            "server/web/index.html", "server/web/client.js", "server/web/camera.js", "py.typed"):
     assert (root / rel).is_file(), f"missing from the install: {rel}"
 assert registry.speech_prompt("elevenlabs") and registry.speech_prompt("dashscope"), "speech prompts unreadable"
 found = sorted(p.stem for p in (root / "profiles").glob("*.yaml"))
