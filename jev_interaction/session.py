@@ -52,6 +52,7 @@ from .utterance import Utterance, frame_db, is_far
 from .vision import (
     WHISTLE_MS,
     ActionTracker,
+    CameraFrame,
     CameraTimeline,
     FrameBuffer,
     VisionRequest,
@@ -319,6 +320,13 @@ class Session:
         self._vision_offered: bool = False
         self._idle_action_tried: bool = False
         self._action_stop_sent: str = ""
+        # Optional client-buffered camera mode (browser holds the 8 s rolling buffer and serves camera_pull)
+        self._client_camera_buffered: bool = False
+        self._client_camera_epoch: int = 0
+        self._client_camera_seq: int = 0
+        self._client_camera_revision: int = 0
+        self._client_camera_last_at: float = 0.0
+        self._vision_pulls: dict[str, asyncio.Future] = {}
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self, greet: bool = True):
@@ -348,6 +356,10 @@ class Session:
         self.closed = True
         self.gen += 1
         self._cancel_vision()
+        self._clear_vision_pulls()
+        self._client_camera_buffered = False
+        self._client_camera_epoch = 0
+        self._client_camera_last_at = 0.0
         self.camera_buffer.close()
         self.camera_timeline.clear()
         self.actions.clear()
@@ -606,8 +618,24 @@ class Session:
         elif msg.get("type") == "typing":         # they are writing to it instead of speaking
             self.typed()
         elif msg.get("type") == "camera":
-            if msg.get("state") == "off":
+            state = msg.get("state")
+            if state == "off":
                 self.on_camera_off()
+            elif state == "on" and msg.get("buffered") is True and self.vision is not None:
+                self._client_camera_seq += 1
+                self._client_camera_buffered = True
+                self._client_camera_epoch = self._client_camera_seq
+                rev = msg.get("revision", 0)
+                self._client_camera_revision = rev if type(rev) is int and rev >= 0 else 0
+                self._client_camera_last_at = self._now()
+            elif state == "live" and self._client_camera_buffered and self.vision is not None:
+                if self._client_camera_epoch == 0:
+                    self._client_camera_seq += 1
+                    self._client_camera_epoch = self._client_camera_seq
+                rev = msg.get("revision")
+                if type(rev) is int and rev >= 0:
+                    self._client_camera_revision = rev
+                self._client_camera_last_at = self._now()
         elif msg.get("type") == "camera_frame":
             raw = msg.get("jpeg")
             if isinstance(raw, str) and raw:
@@ -618,6 +646,8 @@ class Session:
                 rotation = msg.get("rotation", 0)
                 if type(rotation) is int:
                     self.on_camera_frame(jpeg, rotation=rotation)
+        elif msg.get("type") == "camera_frames":
+            self._on_camera_frames(msg)
         elif msg.get("type") == "action_playback":
             self.on_action_playback(msg)
         elif msg.get("type") == "heard":
@@ -1951,13 +1981,127 @@ class Session:
     def _norm_words(text: str) -> str:
         return re.sub(r"[\W_]+", "", (text or "").lower())
 
+    CLIENT_CAMERA_STALL_S = 3.0
+    CAMERA_PULL_TIMEOUT_S = 1.5
+
+    def _client_camera_live(self, now: float | None = None) -> bool:
+        if not self._client_camera_buffered or self._client_camera_epoch == 0:
+            return False
+        ts = self._now() if now is None else now
+        if ts - self._client_camera_last_at > self.CLIENT_CAMERA_STALL_S:
+            self._client_camera_epoch = 0
+            self._clear_vision_pulls()
+            return False
+        return True
+
+    def _active_camera_epoch(self, now: float | None = None) -> int:
+        if self.vision is None:
+            return 0
+        srv = self.camera_buffer.current()
+        if srv:
+            return srv
+        return self._client_camera_epoch if self._client_camera_live(now) else 0
+
+    def _latest_camera_revision(self) -> tuple[int, int]:
+        """Return (active_epoch, latest_revision) across server-buffered or client-buffered camera."""
+        epoch, frame = self.camera_buffer.latest()
+        if epoch and frame is not None:
+            return epoch, frame.revision
+        if self._client_camera_live():
+            return self._client_camera_epoch, self._client_camera_revision
+        return 0, -1
+
+    def _clear_vision_pulls(self) -> None:
+        pulls = list(self._vision_pulls.values())
+        self._vision_pulls.clear()
+        for fut in pulls:
+            if not fut.done():
+                fut.set_result((0, []))
+
+    def _decode_client_frames(self, raw_frames: object, revision: int) -> list[CameraFrame]:
+        if not isinstance(raw_frames, list) or not raw_frames or len(raw_frames) > 9:
+            return []
+        out: list[CameraFrame] = []
+        for item in raw_frames:
+            if not isinstance(item, dict):
+                return []
+            raw = item.get("jpeg")
+            age = item.get("age_ms", 0)
+            rot = item.get("rotation", 0)
+            if not isinstance(raw, str) or not raw or len(raw) > 128000:
+                return []
+            if type(age) is not int or age < 0 or age >= 8500 or rot not in (0, 90, 180, 270):
+                return []
+            try:
+                jpeg = base64.b64decode(raw, validate=True)
+            except ValueError:
+                return []
+            out.append(CameraFrame(jpeg=jpeg, age_ms=age, rotation=rot, revision=revision))
+        return out
+
+    def _on_camera_frames(self, msg: dict) -> None:
+        if self.closed or self.vision is None:
+            return
+        rev = msg.get("revision")
+        if type(rev) is int and rev >= 0:
+            self._client_camera_revision = rev
+        self._client_camera_last_at = self._now()
+        epoch = self._active_camera_epoch()
+        frames = self._decode_client_frames(msg.get("frames"), self._client_camera_revision)
+        pull_id = msg.get("pull_id")
+        if isinstance(pull_id, str) and pull_id in self._vision_pulls:
+            fut = self._vision_pulls.pop(pull_id)
+            if not fut.done():
+                fut.set_result((epoch, frames))
+            return
+        if (
+            msg.get("mode") == "glimpse"
+            and epoch
+            and frames
+            and not self._vision_busy
+            and not self.safe_hold
+            and not self.hanging_up
+            and not self.asleep
+            and not (self.generating and self._vision_plan == "focusing")
+        ):
+            if self._vision_epoch != epoch:
+                self._vision_epoch = epoch
+            self._observe_scene(epoch, frames, detail="")
+
+    async def _pull_camera_frames(self, mode: str, max_frames: int) -> tuple[int, list[CameraFrame]]:
+        """Acquire frames synchronously from server FrameBuffer or on-demand from a client-buffered browser."""
+        if self.camera_buffer.current():
+            if mode == "presence":
+                epoch, frame = self.camera_buffer.latest()
+                return (epoch, [frame]) if (epoch and frame is not None) else (0, [])
+            epoch, frames = self.camera_buffer.take(active=False)
+            if epoch and frames and len(frames) > max_frames:
+                frames = frames[-max_frames:]
+            return epoch, frames
+        epoch = self._active_camera_epoch()
+        if not epoch or not self._client_camera_buffered:
+            return 0, []
+        pull_id = uuid.uuid4().hex
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._vision_pulls[pull_id] = fut
+        try:
+            await self.send(type="camera_pull", id=pull_id, mode=mode, max_frames=max_frames)
+            pulled_epoch, frames = await asyncio.wait_for(fut, min(self.CAMERA_PULL_TIMEOUT_S, self.cfg.vision_timeout_s))
+            if pulled_epoch != epoch:
+                return 0, []
+            return pulled_epoch, frames[:max_frames]
+        except Exception:  # noqa: BLE001 - pull timeout falls back cleanly without blocking voice
+            return 0, []
+        finally:
+            self._vision_pulls.pop(pull_id, None)
+
     @property
     def camera_available(self) -> bool:
         return self.vision is not None
 
     @property
     def camera_live(self) -> bool:
-        return self.vision is not None and self.camera_buffer.current() != 0
+        return self._active_camera_epoch() != 0
 
     def on_camera_frame(self, jpeg: bytes, *, rotation: int = 0) -> bool:
         """Ingest one camera JPEG frame into RAM for this call (ignored when vision is unavailable)."""
@@ -1968,6 +2112,10 @@ class Session:
     def on_camera_off(self) -> None:
         """Immediately clear buffered camera frames, observation timeline, and any in-flight vision request."""
         self._cancel_vision()
+        self._clear_vision_pulls()
+        self._client_camera_buffered = False
+        self._client_camera_epoch = 0
+        self._client_camera_last_at = 0.0
         self.camera_buffer.reset()
         self.camera_timeline.clear()
         self._vision_epoch = 0
@@ -1992,7 +2140,7 @@ class Session:
         return (
             self._vision_result is not None
             and self._vision_epoch != 0
-            and self._vision_epoch == self.camera_buffer.current()
+            and self._vision_epoch == self._active_camera_epoch(ts)
             and ts - self._vision_at < self.cfg.vision_fresh_s
         )
 
@@ -2095,7 +2243,7 @@ class Session:
         """Engine-loop camera watcher: epoch transitions, pruning, active glimpses, camera-opened welcome, visual gap."""
         if self.vision is None:
             return
-        epoch = self.camera_buffer.current()
+        epoch = self._active_camera_epoch(now)
         if epoch != self._vision_epoch:
             self._cancel_vision()
             self.camera_timeline.clear()
@@ -2142,12 +2290,13 @@ class Session:
             self._vision_offered = True
             self._spawn(self.ask("quiet", quiet_s=quiet_s, visual_turn=True))
 
-        # 3) Active motion-triggered glimpse (never interrupts focusing or running observer).
+        # 3) Active motion-triggered glimpse for server-buffered clients (client-buffered pushes camera_frames).
         if self._vision_busy or (self.generating and self._vision_plan == "focusing"):
             return
-        taken_epoch, frames = self.camera_buffer.take(active=True)
-        if taken_epoch == epoch and frames:
-            self._observe_scene(epoch, frames, detail="")
+        if self.camera_buffer.current() == epoch:
+            taken_epoch, frames = self.camera_buffer.take(active=True)
+            if taken_epoch == epoch and frames:
+                self._observe_scene(epoch, frames, detail="")
 
     async def _ask_camera_opened(self, epoch: int, quiet_s: float) -> None:
         visible = await self._check_presence()
@@ -2156,7 +2305,7 @@ class Session:
         await self.ask("quiet", quiet_s=quiet_s, camera_opened=True, visible=visible)
 
     def _observe_scene(self, epoch: int, frames: list, detail: str = "") -> None:
-        if not frames or epoch == 0 or epoch != self.camera_buffer.current() or self.vision is None:
+        if not frames or epoch == 0 or epoch != self._active_camera_epoch() or self.vision is None:
             return
         self._vision_seq += 1
         seq = self._vision_seq
@@ -2192,7 +2341,7 @@ class Session:
                 self._vision_busy = False
                 self._vision_task = None
 
-        if self.closed or self._vision_epoch != epoch or self.camera_buffer.current() != epoch:
+        if self.closed or self._vision_epoch != epoch or self._active_camera_epoch() != epoch:
             return
         ms = max(0, round((self._now() - sample_at) * 1000))
         self.rec.write("vision", what="observed", focused=bool(detail), status=result.status, frames=len(frames), ms=ms)
@@ -2206,7 +2355,7 @@ class Session:
             state = vision_decision.state(self, result.observation, action=action)
             qs = vision_decision.questions(needs_detail=result.needs_detail and not detail, action_kind=action["kind"] if action else "")
             answers = await self._ask("vision", qs, state)
-            if self.closed or self._vision_epoch != epoch or self.camera_buffer.current() != epoch:
+            if self.closed or self._vision_epoch != epoch or self._active_camera_epoch() != epoch:
                 return
             decision = vision_decision.decide(
                 answers,
@@ -2227,7 +2376,7 @@ class Session:
             or now - sample_at >= self.cfg.vision_fresh_s
         )
         if refocus and not stale and not self.speaking and now >= self._vision_next_focus:
-            latest_epoch, more = self.camera_buffer.take(active=False)
+            latest_epoch, more = await self._pull_camera_frames("detail", 3)
             if latest_epoch == epoch and more and more[-1].revision == revision:
                 self._vision_next_focus = now + self.cfg.vision_refocus_cooldown_s
                 self._observe_scene(epoch, more[-3:], detail=result.observation)
@@ -2252,18 +2401,18 @@ class Session:
         """Single-frame CPU presence check (never calls VLM or logs frame data)."""
         if self.vision is None:
             return False
-        epoch, frame = self.camera_buffer.latest()
-        if epoch == 0 or frame is None:
+        epoch, frames = await self._pull_camera_frames("presence", 1)
+        if epoch == 0 or not frames:
             return False
         try:
             res = await asyncio.wait_for(
-                self.vision.observe(VisionRequest(frames=[frame], presence_only=True)),
+                self.vision.observe(VisionRequest(frames=[frames[-1]], presence_only=True)),
                 min(2.5, self.cfg.vision_timeout_s),
             )
         except Exception:  # noqa: BLE001 - presence check is best-effort
             return False
         self.rec.write("vision", what="presence", status=res.status)
-        if res.status == "present" and self.camera_buffer.current() == epoch:
+        if res.status == "present" and self._active_camera_epoch() == epoch:
             self._vision_present_until = self._now() + 12.0
             return True
         return False
@@ -2299,7 +2448,7 @@ class Session:
         """Resolve one-turn visual evidence (reuse, passive focus, history relate, proactive speak/blend, or presence)."""
         if self.vision is None or kind in ("safe_word", "hangup"):
             return None, False, False
-        epoch = self.camera_buffer.current()
+        epoch = self._active_camera_epoch()
         if epoch == 0:
             return None, False, False
         now = self._now()
@@ -2322,16 +2471,16 @@ class Session:
         plan = self._vision_plan if matched else "none"
 
         if answers_user and plan == "reuse":
-            latest_epoch, latest_frame = self.camera_buffer.latest()
+            latest_epoch, latest_rev = self._latest_camera_revision()
             reusable = (
                 self.camera_timeline.reusable(
                     self.ledger.clock(),
                     epoch=latest_epoch,
                     active_epoch=epoch,
-                    latest_revision=latest_frame.revision if latest_frame else -1,
+                    latest_revision=latest_rev,
                     reuse_at=self._vision_reuse_at,
                 )
-                if latest_frame is not None
+                if latest_rev >= 0
                 else None
             )
             if reusable is not None:
@@ -2347,7 +2496,7 @@ class Session:
             self._vision_open_until = 0.0
             self._vision_result = None
             self._cancel_vision()
-            taken_epoch, frames = self.camera_buffer.take(active=False)
+            taken_epoch, frames = await self._pull_camera_frames("focus", 9)
             if taken_epoch != epoch or not frames:
                 return {"camera": "unclear", "observation": "", "use": "inspect"}, False, False
             try:
@@ -2359,7 +2508,7 @@ class Session:
                 self.rec.write("vision", what="focus_error", error=f"{type(exc).__name__}: {str(exc)[:120]}")
                 return {"camera": "unclear", "observation": "", "use": "inspect"}, False, False
             self.rec.write("vision", what="focus", status=res.status, frames=len(frames))
-            if self.camera_buffer.current() == epoch and res.status == "observed" and res.observation.strip():
+            if self._active_camera_epoch() == epoch and res.status == "observed" and res.observation.strip():
                 sample_at = self.ledger.clock(now - frames[-1].age_ms / 1000.0)
                 self.camera_timeline.remember(
                     sample_at,

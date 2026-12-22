@@ -323,3 +323,80 @@ async def test_proactive_vision_records_replayable_judge_entry_without_images(tm
     assert vision_judges[0]["state"]["new_glimpse"] == "The user waves at the camera."
     assert "agent_last_line" in vision_judges[0]["state"]
     assert "intent" in vision_judges[0]["questions"]
+
+
+@pytest.mark.asyncio
+async def test_client_buffered_camera_pull_glimpse_and_revision_invalidation():
+    import base64
+
+    observer = FakeVisionObserver([
+        VisionResult(status="observed", observation="The user holds up a green bottle."),
+        VisionResult(status="observed", observation="The user now holds up a pair of glasses."),
+    ])
+    b64_a = base64.b64encode(_jpeg(80)).decode("ascii")
+    b64_b = base64.b64encode(_jpeg(80, box=(20, 10, 140, 80), box_color=230)).decode("ascii")
+
+    # Simulate a client-buffered browser responding immediately to camera_pull
+    session_box: list = []
+
+    async def responder_client(ev: dict) -> None:
+        if ev.get("type") == "camera_pull" and session_box:
+            s = session_box[0]
+            await s.on_client({
+                "type": "camera_frames",
+                "pull_id": ev["id"],
+                "mode": ev["mode"],
+                "revision": s._client_camera_revision,
+                "frames": [{"jpeg": b64_b, "age_ms": 400, "rotation": 0}, {"jpeg": b64_b, "age_ms": 0, "rotation": 0}],
+            })
+
+    session, events, _ = scripted_session(
+        {
+            "done": {"finished": 0.95, "continuing": 0.05},
+            "vision": {"inspect": 0.95, "relate": 0.03, "talk": 0.02},
+            "evidence": {"enough": 0.9, "focus": 0.05, "skip": 0.05},
+            "intent": {"show": 0.9, "change": 0.05, "incidental": 0.05},
+            "link": {"connected": 0.9, "separate": 0.1},
+            "value": {"useful": 0.9, "redundant": 0.1},
+            "response": {"hold": 0.9, "speak": 0.05, "blend": 0.03, "ignore": 0.02},
+            "strategy": {"share": 0.8, "none": 0.2},
+        },
+        send=responder_client,
+        vision=observer,
+    )
+    session_box.append(session)
+
+    # Browser enables client-buffered camera (zero raw JPEG stream while still)
+    await session.on_client({"type": "camera", "state": "on", "buffered": True, "revision": 1})
+    assert session.camera_live
+    assert session.camera_buffer.current() == 0
+
+    # Browser pushes a motion-triggered glimpse batch directly
+    await session.on_client({
+        "type": "camera_frames",
+        "mode": "glimpse",
+        "revision": 1,
+        "frames": [{"jpeg": b64_a, "age_ms": 500, "rotation": 0}, {"jpeg": b64_b, "age_ms": 0, "rotation": 0}],
+    })
+    await asyncio.sleep(0.05)
+    assert len(observer.seen) == 1
+    assert len(session.camera_timeline.events) == 1
+
+    # Ask while revision is still 1 -> reuses fresh observation with zero camera_pull
+    session._open_utterance()
+    await session.on_segment(Segment("What am I holding?"))
+    await asyncio.sleep(0.05)
+    await session.respond("spoke")
+    assert not any(e.get("type") == "camera_pull" for e in events)
+    assert "green bottle" in session.llm.seen[-1][-1]["content"]
+    await session.on_client({"type": "playback", "state": "idle", "gen": session.gen})
+
+    # Browser sends lightweight ~50-byte live heartbeat with bumped revision -> invalidates reuse & triggers camera_pull
+    await session.on_client({"type": "camera", "state": "live", "revision": 2})
+    session._open_utterance()
+    await session.on_segment(Segment("What am I holding?"))
+    await asyncio.sleep(0.05)
+    await session.respond("spoke")
+    assert any(e.get("type") == "camera_pull" and e.get("mode") == "focus" for e in events)
+    assert len(observer.seen) == 2
+    assert "pair of glasses" in session.llm.seen[-1][-1]["content"]

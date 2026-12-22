@@ -14,8 +14,9 @@ events. Audio for the agent's lines is fetched over HTTP.
 | `{"type": "sleep"}` | put the session to sleep now (a key, a click): nothing is asked of Jev and no audio goes to the recognizer until the caller's voice, a background task's news or `wake`. Ignored while anyone has the floor |
 | `{"type": "wake"}` | wake it |
 | `{"type": "typing"}` | the user is writing to it instead of speaking: nothing is said into the quiet for `Config.typing_hold_s` |
-| `{"type": "camera", "state": "on" \| "off"}` | opt-in camera state change; `off` immediately wipes buffered frames, observation history, and any in-flight vision request |
-| `{"type": "camera_frame", "jpeg": "<base64>", "rotation"?: 0}` | one sampled JPEG frame (~5 FPS, <= 96 KB, rotation `0 \| 90 \| 180 \| 270`) kept only in RAM for at most 8 s |
+| `{"type": "camera", "state": "on" \| "live" \| "off", "buffered"?: true, "revision"?: 0}` | opt-in camera state change; `buffered: true` keeps the 8 s rolling frame buffer on the client so still frames never leave the browser (sending only tiny `live` revision heartbeats); `off` immediately wipes buffered frames, observation history, and pending pulls |
+| `{"type": "camera_frame", "jpeg": "<base64>", "rotation"?: 0}` | one sampled JPEG frame (~5 FPS, <= 96 KB, rotation `0 \| 90 \| 180 \| 270`) for server-buffered clients (kept only in RAM for at most 8 s) |
+| `{"type": "camera_frames", "pull_id"?: "...", "mode"?: "glimpse" \| "focus" \| "detail" \| "presence", "revision"?: 0, "frames": [{"jpeg": "<base64>", "age_ms": 0, "rotation"?: 0}]}` | batched JPEG frames from a client-buffered browser in response to `camera_pull` (`pull_id`) or a motion-triggered active glimpse (`mode: "glimpse"`, <= 6 frames) |
 | `{"type": "action_playback", "id": "...", "kind": "whistle", "state": "playing" \| "interrupted" \| "completed", "duration_ms": 710, "elapsed_ms"?: 710}` | client playback receipt for a standalone character micro-action (`listen` with `action: true`) |
 
 ## Server → client
@@ -26,6 +27,7 @@ events. Audio for the agent's lines is fetched over HTTP.
 | `listen` | `id, text, kind, audio, action?, duration_ms?` | what the agent puts in while the caller has the floor, "mm-hm" or a few words (`kind` `due`: the caller was waiting for it; `fits`: in passing); play it beside the queue, never queue it. When `action` is true, it is a local-PCM character micro-action (e.g. `whistle`) whose playback reports `action_playback` receipts |
 | `stop_action` | `id` | immediately stop the active character micro-action (e.g. caller started speaking) and report `action_playback` with `state: "interrupted"` |
 | `camera` | `available, live` | tells the client whether the server has a vision observer configured (`available`) and whether a camera stream is currently live |
+| `camera_pull` | `id, mode, max_frames` | asks a client-buffered browser to sample frames from its local 8 s rolling buffer (`mode`: `focus` <= 9, `detail` <= 3, `presence` 1) and reply with `camera_frames` matching `pull_id: id` |
 | `user` | `text, partial` | the caller's words; `partial` while they are still talking |
 | `stop` | `gen` | drop everything, then reply `heard` |
 | `finish_line` | `gen` | drop queued lines, let the current one finish |

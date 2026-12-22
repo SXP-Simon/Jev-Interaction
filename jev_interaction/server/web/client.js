@@ -248,6 +248,14 @@
         cameraAvailable = !!m.available;
         paintCamera();
         break;
+      case 'camera_pull':
+        if (phase === 'call' && cameraLive && window.JevCamera) {
+          const pulled = window.JevCamera.pull(m.mode || 'focus', m.max_frames);
+          send({ type: 'camera_frames', pull_id: m.id, mode: pulled.mode, revision: pulled.revision, frames: pulled.frames });
+        } else if (m.id) {
+          send({ type: 'camera_frames', pull_id: m.id, mode: m.mode || 'focus', revision: 0, frames: [] });
+        }
+        break;
       case 'user':
         setCaption('capUser', m.text, m.partial);
         if (m.partial) { lastPartialAt = performance.now(); thinkingUntil = 0; }
@@ -452,12 +460,19 @@
     if (phase !== 'call' || !cameraAvailable || !window.JevCamera) return;
     if (cameraLive) { stopCamera(true); return; }
     try {
-      await window.JevCamera.start($('cameraVideo'), (frame) => {
-        if (phase === 'call' && cameraLive && !waiting) send({ type: 'camera_frame', jpeg: frame.jpeg, rotation: frame.rotation });
+      await window.JevCamera.start($('cameraVideo'), {
+        onStatus: ({ revision }) => {
+          if (phase === 'call' && cameraLive && !waiting) send({ type: 'camera', state: 'live', revision });
+        },
+        onGlimpse: (batch) => {
+          if (phase === 'call' && cameraLive && !waiting) {
+            send({ type: 'camera_frames', mode: batch.mode, revision: batch.revision, frames: batch.frames });
+          }
+        },
       });
       cameraLive = true;
       paintCamera();
-      send({ type: 'camera', state: 'on' });
+      send({ type: 'camera', state: 'on', buffered: true, revision: 0 });
     } catch (e) {
       stopCamera(false);
       showNotice(t(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'err_cam_denied' : 'err_cam'), true);

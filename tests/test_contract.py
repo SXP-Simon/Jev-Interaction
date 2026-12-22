@@ -31,9 +31,9 @@ PROTOCOLS = {"VAD": {"is_voice"}, "Recognizer": {"connect", "send", "segments", 
              "Synthesizer": {"audio"}, "Embedder": {"ready", "warm", "embed"},
              "SoundModel": {"ready", "warm", "score"}, "VisionObserver": {"observe"}}
 POLICIES = {"end_of_turn", "listen", "floor", "cut_in", "quiet", "who"}
-CLIENT_MESSAGES = {"start", "playback", "heard", "sleep", "wake", "typing", "camera", "camera_frame", "action_playback"}
+CLIENT_MESSAGES = {"start", "playback", "heard", "sleep", "wake", "typing", "camera", "camera_frame", "camera_frames", "action_playback"}
 SERVER_EVENTS = {"line", "listen", "user", "stop", "stop_action", "finish_line", "decision", "persona", "pace", "error", "queue", "ready",
-                 "busy", "hangup", "voiceprint", "task", "sleep", "wake", "camera"}
+                 "busy", "hangup", "voiceprint", "task", "sleep", "wake", "camera", "camera_pull"}
 
 
 def test_python_surface():
