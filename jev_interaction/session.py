@@ -2165,8 +2165,9 @@ class Session:
 
     def can_amuse(self, quiet_s: float) -> bool:
         now = self._now()
+        enabled = self.cfg.vision_idle_actions or bool(self.p.extra.get("vision_idle_actions"))
         return (
-            self.cfg.vision_idle_actions
+            enabled
             and quiet_s >= self.cfg.check_min_quiet_s
             and not self._idle_action_tried
             and self.camera_live

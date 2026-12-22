@@ -194,6 +194,13 @@ async def test_quiet_presence_and_idle_whistle_character_action():
     _seed_camera(default_session, _jpeg(90))
     assert default_session.can_amuse(12.0) is False
 
+    # A profile can opt in explicitly via YAML extra without enabling globally
+    from jev_interaction.profile import Profile
+    playful = Profile("Playful", task="Companion.", extra={"vision_idle_actions": True})
+    profile_session, _, _ = scripted_session(profile=playful, vision=FakeVisionObserver([VisionResult(status="present")]))
+    _seed_camera(profile_session, _jpeg(90))
+    assert profile_session.can_amuse(12.0) is True
+
     observer = FakeVisionObserver([VisionResult(status="present")])
     session, events, _ = scripted_session(
         {

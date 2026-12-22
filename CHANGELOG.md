@@ -15,8 +15,10 @@
     cooldown), and one-turn ephemeral JSON camera context never written into `Ledger.turns`.
   - Local-PCM idle `CharacterAction` micro-actions (710 ms breathy whistle served as WAV over `/tts/{id}` with zero
     TTS calls, receipt-matched `playing`/`interrupted`/`completed` lifecycle, `stop_action` on user speech, 15 s TTL).
-  - Opt-in browser camera toggle (`server/web/camera.js`) shown only when `camera_available` is true, and the
-    consent-gated offline sample builder (`tools/call_vision_sample.py`).
+  - Opt-in browser camera toggle (`server/web/camera.js`) shown only when `camera_available` is true, with client-side
+    8 s rolling frame buffering, local 80x45 grayscale pre-filtering, and on-demand `camera_pull` / `camera_frames`
+    uploads so still frames never leave the browser or contend with audio bandwidth; plus `jev-interaction replay --purpose vision`
+    support for structured dict states and the consent-gated offline sample builder (`tools/call_vision_sample.py`).
 
 ## 0.5.2 — 2026-12-15 (alpha)
 
