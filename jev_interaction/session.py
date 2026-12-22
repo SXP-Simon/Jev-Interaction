@@ -41,8 +41,8 @@ from .config import Config, Pace, barge_stop_after_ms
 from .decisions import DECISIONS, Decision
 from .decisions import remark as session_remark
 from .decisions import report as task_report
+from .decisions import vision as vision_decision
 from .judge import JevClient
-from .judge import bailian as B
 from .judge.client import probs as P
 from .judge.state import Now
 from .ledger import Ledger, Turn
@@ -56,8 +56,6 @@ from .vision import (
     FrameBuffer,
     VisionRequest,
     VisionResult,
-    attention_questions,
-    decide_glimpse,
     evidence_action,
     explicit_look,
     pcm_to_wav,
@@ -2205,21 +2203,12 @@ class Session:
         if not action and self.camera_timeline.is_duplicate_played(result.observation):
             decision = {"vision_use": "ignore"}
         else:
-            last_agent = self.ledger.last_agent()
-            state = {
-                "recent_call": self.ledger.recent_text(self.p.short, self.cfg.judge_turns, self.cfg.judge_turn_chars) or "(the call just started)",
-                "timeline": self.camera_timeline.recent(self.ledger.clock(), self.ledger.turns),
-                "new_glimpse": result.observation,
-                "speaking": self.speaking or self.generating,
-                "agent_last_line": (last_agent.text or "")[:300] if last_agent else "",
-            }
-            if action is not None:
-                state["character_action"] = action
-            qs = attention_questions(needs_detail=result.needs_detail and not detail, action_kind=action["kind"] if action else "")
-            answers = B.merge(await self._ask("vision", qs, state))
+            state = vision_decision.state(self, result.observation, action=action)
+            qs = vision_decision.questions(needs_detail=result.needs_detail and not detail, action_kind=action["kind"] if action else "")
+            answers = await self._ask("vision", qs, state)
             if self.closed or self._vision_epoch != epoch or self.camera_buffer.current() != epoch:
                 return
-            decision = decide_glimpse(
+            decision = vision_decision.decide(
                 answers,
                 needs_detail=result.needs_detail and not detail,
                 has_character_action=action is not None,

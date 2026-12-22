@@ -283,3 +283,43 @@ async def test_camera_opened_welcome_and_observer_timeout_fallback():
     await session.on_segment(Segment("What am I holding?"))
     await session.respond("spoke")
     assert '"camera": "unclear"' in session.llm.seen[-1][-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_proactive_vision_records_replayable_judge_entry_without_images(tmp_path):
+    from jev_interaction.recorder import Recorder
+
+    observer = FakeVisionObserver([VisionResult(status="observed", observation="The user waves at the camera.")])
+    session, _, _ = scripted_session(
+        {
+            "intent": {"show": 0.9, "change": 0.05, "incidental": 0.05},
+            "link": {"connected": 0.9, "separate": 0.1},
+            "value": {"useful": 0.9, "redundant": 0.1},
+            "response": {"hold": 0.9, "speak": 0.05, "blend": 0.03, "ignore": 0.02},
+            "strategy": {"play": 0.85, "none": 0.15},
+        },
+        vision=observer,
+    )
+    log_path = tmp_path / "call.jsonl"
+    session.rec = Recorder(log_path)
+    still = _jpeg(40)
+    moved = _jpeg(40, box=(20, 10, 130, 80), box_color=230)
+    t0 = time.monotonic() - 1.5
+    session.camera_buffer.push(still, now=t0)
+    session.camera_buffer.push(still, now=t0 + 0.25)
+    session.camera_buffer.push(moved, now=t0 + 0.50)
+    session.camera_buffer.push(moved, now=t0 + 1.40)
+    session._vision_epoch = session.camera_buffer.current()
+
+    await session._watch_camera(time.monotonic())
+    await asyncio.sleep(0.1)
+    session.rec.close()
+
+    raw_log = log_path.read_text(encoding="utf-8")
+    assert "data:image/jpeg" not in raw_log
+    records = [json.loads(line) for line in raw_log.splitlines() if line.strip()]
+    vision_judges = [r for r in records if r.get("event") == "judge" and r.get("purpose") == "vision"]
+    assert len(vision_judges) == 1
+    assert vision_judges[0]["state"]["new_glimpse"] == "The user waves at the camera."
+    assert "agent_last_line" in vision_judges[0]["state"]
+    assert "intent" in vision_judges[0]["questions"]
