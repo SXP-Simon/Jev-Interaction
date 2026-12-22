@@ -224,8 +224,8 @@ def health():
 
 @app.post("/api/call/vision")
 async def call_vision(request: Request):
-    """Stateless vision observation endpoint (Bearer-authenticated via JEV_CALL_VISION_TOKEN / FREECHAT_CALL_TOKEN)."""
-    token = (os.getenv("JEV_CALL_VISION_TOKEN") or os.getenv("FREECHAT_CALL_TOKEN") or "").strip()
+    """Stateless vision observation endpoint (Bearer-authenticated via JEV_CALL_VISION_TOKEN)."""
+    token = (os.getenv("JEV_CALL_VISION_TOKEN") or "").strip()
     if not token or VISION is None:
         raise HTTPException(503, "call vision endpoint is not enabled")
     auth = request.headers.get("authorization", "")

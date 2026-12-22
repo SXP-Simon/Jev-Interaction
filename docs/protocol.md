@@ -52,7 +52,7 @@ events. Audio for the agent's lines is fetched over HTTP.
 | `GET /api/profiles` | persona cards: id, path, name, title(_zh), tagline(_zh), language, accent, `own` (the file is in your profiles/) |
 | `GET /api/personas/{id}`, `POST /api/personas`, `POST /api/personas/{id}/delete` | the persona editor: one persona's editable fields (name, card, `prompt`, `manner`, `turn_taking`, voice for the synthesizer in use); save to the working folder's profiles/ (no `id`: a new one); delete your copy. Writes only from this server's own page on this machine, as the settings |
 | `GET /api/health` | `ready`, `missing` settings, providers, `vad`, `voiceprint` (`off` \| `loading` \| `ready` \| `failed`), `sound` (the same, and the rule), `vision` (`off` \| `ready`), `camera_available` |
-| `POST /api/call/vision` | optional stateless vision endpoint (`Bearer` auth via `JEV_CALL_VISION_TOKEN` or `FREECHAT_CALL_TOKEN`, <= 1.2 MiB): accepts `{frames, question?, focus_context?, presence_only?}` and returns `{status, observation?, needs_detail?}` |
+| `POST /api/call/vision` | optional stateless vision endpoint (`Bearer` auth via `JEV_CALL_VISION_TOKEN`, <= 1.2 MiB): accepts `{frames, question?, focus_context?, presence_only?}` and returns `{status, observation?, needs_detail?}` |
 | `GET /api/settings`, `POST /api/settings`, `POST /api/settings/test` | the settings page; writes only from this server's own page on this machine |
 
 Each call is logged to `runs/call-*.jsonl` (one JSON line per event and judgement, including the state Jev read, the

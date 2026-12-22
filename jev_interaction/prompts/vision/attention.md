@@ -18,7 +18,7 @@
   },
   "value": {
     "type": "choice",
-    "instructions": "Would bringing up the latest glimpse add something for the caller? Respect privacy, requests for quiet and what the character has already acknowledged.",
+    "instructions": "Would bringing up the latest glimpse add something for the caller? Respect privacy, requests for quiet and what the agent has already acknowledged.",
     "criteria": {
       "useful": "There is a genuinely new point of connection or clear nonverbal answer.",
       "redundant": "It would repeat a recent reaction, distract, speculate or feel like monitoring."
@@ -31,7 +31,7 @@
       "ignore": "Let an incidental or repeated movement pass.",
       "hold": "Keep this as past context in case the caller explains later.",
       "blend": "Use quietly in the next relevant reply, without announcing what you saw.",
-      "speak": "A clear invitation or striking new event merits a spontaneous in-character reaction at a natural pause."
+      "speak": "A clear invitation or striking new event merits a spontaneous reaction at a natural pause."
     }
   }
 }

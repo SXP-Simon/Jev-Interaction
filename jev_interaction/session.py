@@ -2211,7 +2211,7 @@ class Session:
                 "timeline": self.camera_timeline.recent(self.ledger.clock(), self.ledger.turns),
                 "new_glimpse": result.observation,
                 "speaking": self.speaking or self.generating,
-                "character_last_line": (last_agent.text or "")[:300] if last_agent else "",
+                "agent_last_line": (last_agent.text or "")[:300] if last_agent else "",
             }
             if action is not None:
                 state["character_action"] = action

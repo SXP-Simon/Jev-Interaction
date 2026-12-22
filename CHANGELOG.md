@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- **Opt-in call vision & idle character actions (`docs/vision.md`).** Ported the SensOn FreeChat video-call vision
-  pipeline into `jev_interaction/vision/`, `adapters/vision.py`, `Session`, `decisions/turn.py`, `decisions/quiet.py`,
-  the FastAPI server, and the browser client:
+- **Opt-in call vision & idle character actions (`docs/vision.md`).** Added an end-to-end opt-in video-call vision
+  pipeline across `jev_interaction/vision/`, `adapters/vision.py`, `Session`, `decisions/`, the FastAPI server, and the
+  browser client:
   - Bounded RAM-only rolling frame buffer (~5 FPS, 8 s / 42 JPEG frames, 1.5 s stall / camera-off / hangup wipe,
     80x45 grayscale change pre-filter with scene revision tracking).
   - Stateless `OpenAIVisionObserver` with exposure-compensated local motion filtering, optional MediaPipe Pose Lite

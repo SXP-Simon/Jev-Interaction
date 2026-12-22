@@ -1,6 +1,6 @@
 """Jev visual attention policy, evidence actions, and explicit visual-request fallback.
 
-Ported directly from SensOn FreeChat `app/call/attention.py` and `vision.go`:
+Design:
 - Unified evidence policy (`evidence_action`) shared between spoken user turns (`look` + `focus`)
   and proactive camera updates (`attention` + `visual-strategy` + optional `focus`).
 - Conservative proactive decision logic (`decide_glimpse`) returning `vision_use` (`ignore`, `hold`,

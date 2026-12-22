@@ -1,6 +1,6 @@
 """Runtime text-only camera observation timeline scoped to one live camera epoch.
 
-Ported from SensOn FreeChat `camera_history.go` and `attention.py`:
+Design:
 - Retains at most 60 s and 12 text observations (no images are ever stored).
 - Tracks `played` (at least one reply carrying this observation started playback) and `revision`
   (scene change counter at sample time).

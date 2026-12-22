@@ -1,6 +1,6 @@
 # Call Vision & Idle Character Actions
 
-Optional opt-in camera vision for full-duplex voice calls, ported from the SensOn FreeChat video-call pipeline. Voice-only calls remain untouched when `VISION_MODEL` is not configured or while the caller's camera is off.
+Optional opt-in camera vision for full-duplex voice calls. Voice-only calls remain untouched when `VISION_MODEL` is not configured or while the caller's camera is off.
 
 ## Data Flow
 
@@ -32,7 +32,7 @@ During natural video-call lulls (>= `check_min_quiet_s`, normal pace, no active 
 - `VISION_TIMEOUT_S`: VLM request timeout in seconds (default `3.2`).
 - `VISION_POSE_MODEL`: Optional path to a MediaPipe Pose Lite `.task` model for CPU pose presence/motion checks.
 - `JEV_VISION`: Optional adapter override (`openai-compatible` by default; `off` disables vision).
-- `JEV_CALL_VISION_TOKEN` (or `FREECHAT_CALL_TOKEN`): Enables the stateless Bearer-authenticated `POST /api/call/vision` route when non-empty.
+- `JEV_CALL_VISION_TOKEN`: Enables the stateless Bearer-authenticated `POST /api/call/vision` route when non-empty.
 
 ## Privacy & Offline Sample Builder
 

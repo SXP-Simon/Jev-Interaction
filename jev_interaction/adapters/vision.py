@@ -1,6 +1,6 @@
 """Stateless call vision observer: frame decoding, motion/presence pre-checks, and OpenAI-compatible VLM calls.
 
-Ported from SensOn FreeChat `app/call/vision.py`:
+Design:
 - Validates frame counts (1..9), strictly decreasing `age_ms` within [0, 8500), rotations (0/90/180/270),
   JPEG byte limits (<=128 KB), and pixel dimensions (min >= 8, max <= 1280, area <= 921600).
 - Runs an exposure-compensated 160x90 local frame-difference check (plus optional MediaPipe Pose Lite

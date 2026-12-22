@@ -70,7 +70,6 @@ def test_call_vision_endpoint_auth_validation_and_dispatch(monkeypatch):
 
     # Disabled when token missing
     monkeypatch.delenv("JEV_CALL_VISION_TOKEN", raising=False)
-    monkeypatch.delenv("FREECHAT_CALL_TOKEN", raising=False)
     monkeypatch.setattr(server_app, "VISION", observer)
     assert client.post("/api/call/vision", json={"frames": []}).status_code == 503
 

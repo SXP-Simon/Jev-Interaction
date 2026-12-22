@@ -1,6 +1,6 @@
 """Bounded in-memory rolling camera frame buffer with grayscale motion pre-filtering.
 
-Ported from the SensOn FreeChat video call buffer (`video/buffer.go`):
+Design:
 - Keeps ~5 FPS (190 ms minimum interval), at most 42 frames / 8 s of JPEG frames in RAM.
 - Clears immediately on camera off (`reset`), session teardown (`close`), or >1.5 s stream stall.
 - Computes an 80x45 grayscale grid per frame to detect local scene changes (>5% of pixels shifted by >20):

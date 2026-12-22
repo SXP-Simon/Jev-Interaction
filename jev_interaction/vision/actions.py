@@ -1,6 +1,6 @@
 """Local-PCM character micro-actions (idle whistle, etc.) and playback receipt tracking.
 
-Ported from SensOn FreeChat `idle.go`, `character_action.go`, and `app/call/actions.py`:
+Design:
 - Synthesizes a 710 ms breathy whistle locally as 16-bit mono PCM (no external TTS or media lookup).
 - Whitelists action kinds (`whistle` built-in; `sip`/`yawn` only when local PCM is supplied by the scheduler).
 - Tracks onset (`playing`), speech cut (`interrupted`), and full completion (`completed`) keyed by internal
