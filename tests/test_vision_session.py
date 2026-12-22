@@ -189,6 +189,11 @@ async def test_proactive_glimpse_refocus_and_visual_gap_speak():
 
 @pytest.mark.asyncio
 async def test_quiet_presence_and_idle_whistle_character_action():
+    # Default config keeps idle micro-actions disabled for non-companion profiles
+    default_session, _, _ = scripted_session(vision=FakeVisionObserver([VisionResult(status="present")]))
+    _seed_camera(default_session, _jpeg(90))
+    assert default_session.can_amuse(12.0) is False
+
     observer = FakeVisionObserver([VisionResult(status="present")])
     session, events, _ = scripted_session(
         {
@@ -201,6 +206,7 @@ async def test_quiet_presence_and_idle_whistle_character_action():
             "action_turn": {"caught": 0.92, "stop": 0.04, "other": 0.04},
         },
         vision=observer,
+        vision_idle_actions=True,
     )
     _seed_camera(session, _jpeg(90))
     session.idle_since = time.monotonic() - 12.0

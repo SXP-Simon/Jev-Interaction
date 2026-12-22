@@ -184,7 +184,7 @@ class Config:
     vision_history_s: float = 60.0          # rolling text-only observation window within one camera epoch
     vision_history_max: int = 12            # maximum text observations retained in camera_history
     vision_timeout_s: float = 4.0           # maximum wait on the vision observer before falling back to voice-only
-    vision_idle_actions: bool = True        # allow local-PCM idle micro-actions (e.g. soft whistle) on quiet video calls
+    vision_idle_actions: bool = False       # opt-in local-PCM idle micro-actions (e.g. soft whistle) for playful profiles
 
     # 0.1 names, accepted with a warning: hold_after_ms is now overlap_ask_ms (it paused the audio then; now it only
     # asks), hold_release_ms has nothing left to do (the line is never paused)

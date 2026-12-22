@@ -20,7 +20,7 @@ Optional opt-in camera vision for full-duplex voice calls. Voice-only calls rema
 
 ## Idle Character Actions (`vision/actions.py`)
 
-During natural video-call lulls (>= `check_min_quiet_s`, normal pace, no active speech, safe-hold, quiet mode, or fresh visual event), Jev may select `idle=whistle` or `idle=space`:
+Opt-in via `Config(vision_idle_actions=True)` (disabled by default so support, tutor, interviewer, and coding-agent profiles stay neutral). During natural video-call lulls (>= `check_min_quiet_s`, normal pace, no active speech, safe-hold, quiet mode, or fresh visual event), Jev may select `idle=whistle` or `idle=space`:
 - `whistle` synthesizes a 710 ms breathy whistle locally as PCM16 WAV and plays it over the `listen` channel (`/tts/{id}`) with zero external TTS requests.
 - Client playback receipts (`action_playback`: `playing` / `interrupted` / `completed`) are matched by internal receipt ID. Speaking over an active action immediately emits `stop_action` and marks `user_started_during: true`.
 - Finished actions remain visible to Jev (`action-turn`) and the responder (`after-whistle` / `action-live`) for at most 15 s and are consumed once used.

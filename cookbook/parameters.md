@@ -197,7 +197,7 @@ caller enables their camera ([docs/vision.md](../docs/vision.md)). Voice-only ca
 | `vision_reuse_s` | 4.0 | maximum age of the latest observation reusable for an `inspect` turn without re-sampling |
 | `vision_history_s` / `vision_history_max` | 60.0 / 12 | rolling text-only observation window and item cap within one camera epoch |
 | `vision_timeout_s` | 4.0 | maximum wait on the vision observer before falling back to voice-only (`unclear`) |
-| `vision_idle_actions` | True | allow local-PCM idle micro-actions (e.g. a soft whistle) during quiet video-call lulls |
+| `vision_idle_actions` | False | opt-in local-PCM idle micro-actions (e.g. a soft whistle) during quiet video-call lulls (for playful/companion profiles) |
 
 ### Tested knobs (off by default)
 
